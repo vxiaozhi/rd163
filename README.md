@@ -42,6 +42,20 @@ hugo server --bind 0.0.0.0 --port 1313
 hugo --gc
 ```
 
+## 生产部署
+
+正式站点是 [https://rd163.com](https://rd163.com)（`www.rd163.com` 提供同一套静态文件）。站点由 rd163.com 机器上的 Caddy 直接托管 `/var/www/rd163`，不再反向代理到其他机器。
+
+`main` 分支有代码变更时，GitHub Actions workflow `.github/workflows/deploy.yml` 会用 Hugo extended 构建，并把 `public/` 同步到 rd163.com。也可以在仓库 Actions 页面手动触发 `workflow_dispatch`。
+
+发布依赖这些仓库 secrets：
+
+- `RD163_DEPLOY_HOST`：目标主机，例如 `rd163.com`
+- `RD163_DEPLOY_USER`：SSH 用户
+- `RD163_DEPLOY_PATH`：静态文件目录，例如 `/var/www/rd163`
+- `RD163_DEPLOY_SSH_KEY`：仅用于发布的 SSH 私钥
+
+
 ## 写新文章
 
 ```bash

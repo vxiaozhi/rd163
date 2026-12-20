@@ -1,6 +1,6 @@
 # 站点基础配置
-# baseURL:站点正式域名(Caddy 反代到本机 public/ 静态文件)
-baseURL = "https://rd163.visword.com/"
+# baseURL:站点正式域名(rd163.com 本机 Caddy 托管静态文件)
+baseURL = "https://rd163.com/"
 # 默认语言 [en, zh-cn, fr, ...]
 defaultContentLanguage = "zh-cn"
 # 网站标题
