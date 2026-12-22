@@ -1,0 +1,687 @@
++++
+title = "生命游戏"
+date = 2026-12-23
+description = "可交互的康威生命游戏：可调网格与细胞大小，支持多种规则、图案和边界模式。"
++++
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>生命游戏 · 互动页</title>
+  <meta name="description" content="可交互的康威生命游戏：可调网格与细胞大小，支持多种规则、图案和边界模式。">
+  <style>
+    :root {
+      --bg: #0b0d14;
+      --panel: #141824;
+      --panel-2: #1b2130;
+      --line: #2a3348;
+      --text: #eef1f8;
+      --muted: #9aa3b8;
+      --brand: #5b6cff;
+      --brand-2: #06b6d4;
+      --alive: #7c8bff;
+      --alive-2: #22d3ee;
+      --dead: #10141e;
+      --danger: #fb7185;
+      --radius: 12px;
+      --shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(1200px 500px at 10% -10%, rgba(91, 108, 255, 0.18), transparent 55%),
+        radial-gradient(900px 400px at 100% 0%, rgba(6, 182, 212, 0.12), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+
+    a { color: var(--brand-2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .wrap {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+    }
+
+    header.app-header {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: flex-end;
+      margin-bottom: 16px;
+    }
+
+    .eyebrow {
+      color: var(--muted);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 4px 0 6px;
+      font-size: clamp(28px, 4vw, 40px);
+      letter-spacing: -0.03em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      max-width: 46rem;
+      line-height: 1.6;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 14px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      gap: 16px;
+    }
+
+    .stage, .panel {
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .stage { padding: 12px; }
+
+    .toolbar, .stats, .row, .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .toolbar { margin-bottom: 10px; }
+
+    button, select, input[type="number"] {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+
+    button:hover { border-color: var(--brand); }
+    button:active { transform: translateY(1px); }
+
+    button.primary {
+      background: linear-gradient(135deg, var(--brand), #4452ff);
+      border-color: transparent;
+      font-weight: 650;
+    }
+
+    button.ghost { background: transparent; }
+
+    .canvas-shell {
+      overflow: auto;
+      border-radius: 10px;
+      background: #080a10;
+      border: 1px solid #1c2436;
+      min-height: 280px;
+    }
+
+    canvas {
+      display: block;
+      cursor: crosshair;
+      image-rendering: pixelated;
+    }
+
+    .stats {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .stats strong { color: var(--text); font-variant-numeric: tabular-nums; }
+
+    .panel { padding: 14px; }
+
+    .panel h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .field label {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .field input[type="range"] { width: 100%; }
+
+    .hint, .help {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .help { margin-top: 14px; }
+
+    kbd {
+      display: inline-block;
+      padding: 0 5px;
+      border: 1px solid var(--line);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--panel-2);
+      font-size: 11px;
+    }
+
+    @media (max-width: 900px) {
+      header.app-header, .layout { display: block; }
+      .nav-links { margin-top: 12px; }
+      .panel { margin-top: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="app-header">
+      <div>
+        <div class="eyebrow">互动页 / Cellular Automaton</div>
+        <h1>生命游戏</h1>
+        <p class="subtitle">在网格上绘制细胞，观察它们按规则诞生、存活或死亡。可调整格子大小、细胞尺寸、演化速度，并切换规则类型与初始图案。</p>
+      </div>
+      <nav class="nav-links">
+        <a href="/pages/">全部互动页</a>
+        <a href="/">返回首页</a>
+      </nav>
+    </header>
+
+    <div class="layout">
+      <section class="stage">
+        <div class="toolbar">
+          <button class="primary" id="btn-play" type="button">开始</button>
+          <button id="btn-step" type="button">单步</button>
+          <button id="btn-random" type="button">随机填充</button>
+          <button class="ghost" id="btn-clear" type="button">清空</button>
+          <button class="ghost" id="btn-pattern" type="button">放置图案</button>
+        </div>
+        <div class="canvas-shell">
+          <canvas id="board" width="800" height="520"></canvas>
+        </div>
+        <div class="stats">
+          <span>代数 <strong id="stat-gen">0</strong></span>
+          <span>存活 <strong id="stat-pop">0</strong></span>
+          <span>网格 <strong id="stat-grid">60 × 40</strong></span>
+          <span>规则 <strong id="stat-rule">Conway B3/S23</strong></span>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <h2>模拟设置</h2>
+
+        <div class="field">
+          <label for="rule">规则类型</label>
+          <select id="rule">
+            <option value="conway">Conway 生命游戏 B3/S23</option>
+            <option value="highlife">HighLife B36/S23</option>
+            <option value="daynight">Day &amp; Night B3678/S34678</option>
+            <option value="seeds">Seeds B2/S</option>
+            <option value="maze">Maze B3/S12345</option>
+            <option value="lifewithoutdeath">Life without Death B3/S012345678</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="pattern">初始图案</label>
+          <select id="pattern">
+            <option value="glider">滑翔机 Glider</option>
+            <option value="blinker">闪烁器 Blinker</option>
+            <option value="toad">蟾蜍 Toad</option>
+            <option value="beacon">信标 Beacon</option>
+            <option value="pulsar">脉冲星 Pulsar</option>
+            <option value="lwss">轻量级飞船 LWSS</option>
+            <option value="rpentomino">R-五格骨牌</option>
+            <option value="acorn">橡果 Acorn</option>
+            <option value="gosper">高斯帕滑翔机枪</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="boundary">边界模式</label>
+          <select id="boundary">
+            <option value="wrap">环面环绕</option>
+            <option value="finite">有限边界（外侧视为死亡）</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="cols">列数 <span id="cols-val">60</span></label>
+          <input id="cols" type="range" min="16" max="120" value="60">
+        </div>
+
+        <div class="field">
+          <label for="rows">行数 <span id="rows-val">40</span></label>
+          <input id="rows" type="range" min="12" max="90" value="40">
+        </div>
+
+        <div class="field">
+          <label for="cell">细胞大小 <span id="cell-val">12</span> px</label>
+          <input id="cell" type="range" min="4" max="24" value="12">
+        </div>
+
+        <div class="field">
+          <label for="speed">演化速度 <span id="speed-val">12</span> 代/秒</label>
+          <input id="speed" type="range" min="1" max="30" value="12">
+        </div>
+
+        <div class="field">
+          <label for="density">随机密度 <span id="density-val">28</span>%</label>
+          <input id="density" type="range" min="5" max="70" value="28">
+        </div>
+
+        <div class="field">
+          <label for="paint">绘制模式</label>
+          <select id="paint">
+            <option value="toggle">点击切换</option>
+            <option value="draw">拖拽绘制存活</option>
+            <option value="erase">拖拽擦除</option>
+          </select>
+        </div>
+
+        <p class="hint">改变行列数会重建网格并清空当前局面。细胞大小只影响显示。</p>
+        <div class="help">
+          快捷键：<kbd>Space</kbd> 开始/暂停，<kbd>N</kbd> 或 <kbd>→</kbd> 单步，
+          <kbd>R</kbd> 随机，<kbd>C</kbd> 清空，<kbd>P</kbd> 放置当前图案。
+          鼠标在棋盘上点击或拖拽即可编辑细胞。
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const RULES = {
+      conway: { label: "Conway B3/S23", birth: [3], survive: [2, 3] },
+      highlife: { label: "HighLife B36/S23", birth: [3, 6], survive: [2, 3] },
+      daynight: { label: "Day & Night B3678/S34678", birth: [3, 6, 7, 8], survive: [3, 4, 6, 7, 8] },
+      seeds: { label: "Seeds B2/S", birth: [2], survive: [] },
+      maze: { label: "Maze B3/S12345", birth: [3], survive: [1, 2, 3, 4, 5] },
+      lifewithoutdeath: { label: "Life without Death B3/S0-8", birth: [3], survive: [0, 1, 2, 3, 4, 5, 6, 7, 8] }
+    };
+
+    const PATTERNS = {
+      glider: [[0, 1], [1, 2], [2, 0], [2, 1], [2, 2]],
+      blinker: [[0, 0], [0, 1], [0, 2]],
+      toad: [[0, 1], [0, 2], [0, 3], [1, 0], [1, 1], [1, 2]],
+      beacon: [[0, 0], [0, 1], [1, 0], [1, 1], [2, 2], [2, 3], [3, 2], [3, 3]],
+      pulsar: [
+        [0, 2], [0, 3], [0, 4], [0, 8], [0, 9], [0, 10],
+        [2, 0], [2, 5], [2, 7], [2, 12],
+        [3, 0], [3, 5], [3, 7], [3, 12],
+        [4, 0], [4, 5], [4, 7], [4, 12],
+        [5, 2], [5, 3], [5, 4], [5, 8], [5, 9], [5, 10],
+        [7, 2], [7, 3], [7, 4], [7, 8], [7, 9], [7, 10],
+        [8, 0], [8, 5], [8, 7], [8, 12],
+        [9, 0], [9, 5], [9, 7], [9, 12],
+        [10, 0], [10, 5], [10, 7], [10, 12],
+        [12, 2], [12, 3], [12, 4], [12, 8], [12, 9], [12, 10]
+      ],
+      lwss: [[0, 1], [0, 4], [1, 0], [2, 0], [2, 4], [3, 0], [3, 1], [3, 2], [3, 3]],
+      rpentomino: [[0, 1], [0, 2], [1, 0], [1, 1], [2, 1]],
+      acorn: [[0, 1], [1, 3], [2, 0], [2, 1], [2, 4], [2, 5], [2, 6]],
+      gosper: [
+        [0, 24],
+        [1, 22], [1, 24],
+        [2, 12], [2, 13], [2, 20], [2, 21], [2, 34], [2, 35],
+        [3, 11], [3, 15], [3, 20], [3, 21], [3, 34], [3, 35],
+        [4, 0], [4, 1], [4, 10], [4, 16], [4, 20], [4, 21],
+        [5, 0], [5, 1], [5, 10], [5, 14], [5, 16], [5, 17], [5, 22], [5, 24],
+        [6, 10], [6, 16], [6, 24],
+        [7, 11], [7, 15],
+        [8, 12], [8, 13]
+      ]
+    };
+
+    const canvas = document.getElementById("board");
+    const ctx = canvas.getContext("2d");
+    const els = {
+      play: document.getElementById("btn-play"),
+      step: document.getElementById("btn-step"),
+      random: document.getElementById("btn-random"),
+      clear: document.getElementById("btn-clear"),
+      place: document.getElementById("btn-pattern"),
+      rule: document.getElementById("rule"),
+      pattern: document.getElementById("pattern"),
+      boundary: document.getElementById("boundary"),
+      cols: document.getElementById("cols"),
+      rows: document.getElementById("rows"),
+      cell: document.getElementById("cell"),
+      speed: document.getElementById("speed"),
+      density: document.getElementById("density"),
+      paint: document.getElementById("paint"),
+      colsVal: document.getElementById("cols-val"),
+      rowsVal: document.getElementById("rows-val"),
+      cellVal: document.getElementById("cell-val"),
+      speedVal: document.getElementById("speed-val"),
+      densityVal: document.getElementById("density-val"),
+      gen: document.getElementById("stat-gen"),
+      pop: document.getElementById("stat-pop"),
+      grid: document.getElementById("stat-grid"),
+      ruleStat: document.getElementById("stat-rule")
+    };
+
+    const state = {
+      cols: 60,
+      rows: 40,
+      cell: 12,
+      speed: 12,
+      density: 0.28,
+      wrap: true,
+      rule: "conway",
+      running: false,
+      generation: 0,
+      cells: null,
+      next: null,
+      timer: null,
+      drawing: false,
+      lastPaint: null
+    };
+
+    function idx(x, y) {
+      return y * state.cols + x;
+    }
+
+    function allocGrid() {
+      const size = state.cols * state.rows;
+      state.cells = new Uint8Array(size);
+      state.next = new Uint8Array(size);
+    }
+
+    function resizeCanvas() {
+      const dpr = Math.max(1, window.devicePixelRatio || 1);
+      const cssW = state.cols * state.cell;
+      const cssH = state.rows * state.cell;
+      canvas.style.width = cssW + "px";
+      canvas.style.height = cssH + "px";
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function population() {
+      let n = 0;
+      for (let i = 0; i < state.cells.length; i++) n += state.cells[i];
+      return n;
+    }
+
+    function updateStats() {
+      els.gen.textContent = String(state.generation);
+      els.pop.textContent = String(population());
+      els.grid.textContent = state.cols + " × " + state.rows;
+      els.ruleStat.textContent = RULES[state.rule].label;
+    }
+
+    function draw() {
+      const { cols, rows, cell, cells } = state;
+      ctx.fillStyle = "#080a10";
+      ctx.fillRect(0, 0, cols * cell, rows * cell);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          if (!cells[idx(x, y)]) continue;
+          const t = ((x + y) % 7) / 7;
+          ctx.fillStyle = t > 0.5 ? "#22d3ee" : "#7c8bff";
+          ctx.fillRect(x * cell + 1, y * cell + 1, cell - 1.5, cell - 1.5);
+        }
+      }
+
+      if (cell >= 8) {
+        ctx.strokeStyle = "rgba(255,255,255,0.04)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = 0; x <= cols; x++) {
+          ctx.moveTo(x * cell + 0.5, 0);
+          ctx.lineTo(x * cell + 0.5, rows * cell);
+        }
+        for (let y = 0; y <= rows; y++) {
+          ctx.moveTo(0, y * cell + 0.5);
+          ctx.lineTo(cols * cell, y * cell + 0.5);
+        }
+        ctx.stroke();
+      }
+      updateStats();
+    }
+
+    function neighborCount(x, y) {
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          let nx = x + dx;
+          let ny = y + dy;
+          if (state.wrap) {
+            nx = (nx + state.cols) % state.cols;
+            ny = (ny + state.rows) % state.rows;
+          } else if (nx < 0 || ny < 0 || nx >= state.cols || ny >= state.rows) {
+            continue;
+          }
+          count += state.cells[idx(nx, ny)];
+        }
+      }
+      return count;
+    }
+
+    function step() {
+      const rule = RULES[state.rule];
+      const birth = new Set(rule.birth);
+      const survive = new Set(rule.survive);
+      for (let y = 0; y < state.rows; y++) {
+        for (let x = 0; x < state.cols; x++) {
+          const i = idx(x, y);
+          const n = neighborCount(x, y);
+          const alive = state.cells[i] === 1;
+          state.next[i] = alive ? (survive.has(n) ? 1 : 0) : (birth.has(n) ? 1 : 0);
+        }
+      }
+      const tmp = state.cells;
+      state.cells = state.next;
+      state.next = tmp;
+      state.generation += 1;
+      draw();
+    }
+
+    function setRunning(running) {
+      state.running = running;
+      els.play.textContent = running ? "暂停" : "开始";
+      if (state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
+      }
+      if (running) {
+        state.timer = setInterval(step, Math.round(1000 / state.speed));
+      }
+    }
+
+    function rebuild(keepPattern) {
+      setRunning(false);
+      state.cols = Number(els.cols.value);
+      state.rows = Number(els.rows.value);
+      state.cell = Number(els.cell.value);
+      allocGrid();
+      state.generation = 0;
+      resizeCanvas();
+      if (keepPattern) placePattern(els.pattern.value);
+      draw();
+    }
+
+    function clearBoard() {
+      setRunning(false);
+      state.cells.fill(0);
+      state.generation = 0;
+      draw();
+    }
+
+    function randomFill() {
+      setRunning(false);
+      for (let i = 0; i < state.cells.length; i++) {
+        state.cells[i] = Math.random() < state.density ? 1 : 0;
+      }
+      state.generation = 0;
+      draw();
+    }
+
+    function placePattern(name) {
+      const points = PATTERNS[name];
+      if (!points) return;
+      setRunning(false);
+      state.cells.fill(0);
+      let maxX = 0;
+      let maxY = 0;
+      for (const [y, x] of points) {
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+      const ox = Math.max(0, Math.floor((state.cols - maxX - 1) / 2));
+      const oy = Math.max(0, Math.floor((state.rows - maxY - 1) / 2));
+      for (const [y, x] of points) {
+        const px = ox + x;
+        const py = oy + y;
+        if (px >= 0 && py >= 0 && px < state.cols && py < state.rows) {
+          state.cells[idx(px, py)] = 1;
+        }
+      }
+      state.generation = 0;
+      draw();
+    }
+
+    function cellFromEvent(ev) {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.clientWidth / rect.width;
+      const scaleY = canvas.clientHeight / rect.height;
+      const x = Math.floor(((ev.clientX - rect.left) * scaleX) / state.cell);
+      const y = Math.floor(((ev.clientY - rect.top) * scaleY) / state.cell);
+      if (x < 0 || y < 0 || x >= state.cols || y >= state.rows) return null;
+      return { x, y };
+    }
+
+    function paintAt(cell, isStart) {
+      if (!cell) return;
+      const i = idx(cell.x, cell.y);
+      const mode = els.paint.value;
+      if (mode === "draw") state.cells[i] = 1;
+      else if (mode === "erase") state.cells[i] = 0;
+      else if (isStart) state.cells[i] = state.cells[i] ? 0 : 1;
+      else if (state.lastPaint !== i) state.cells[i] = 1;
+      state.lastPaint = i;
+      draw();
+    }
+
+    function syncLabels() {
+      els.colsVal.textContent = els.cols.value;
+      els.rowsVal.textContent = els.rows.value;
+      els.cellVal.textContent = els.cell.value;
+      els.speedVal.textContent = els.speed.value;
+      els.densityVal.textContent = els.density.value;
+    }
+
+    els.play.addEventListener("click", () => setRunning(!state.running));
+    els.step.addEventListener("click", () => { setRunning(false); step(); });
+    els.random.addEventListener("click", randomFill);
+    els.clear.addEventListener("click", clearBoard);
+    els.place.addEventListener("click", () => placePattern(els.pattern.value));
+
+    els.rule.addEventListener("change", () => {
+      state.rule = els.rule.value;
+      updateStats();
+    });
+    els.boundary.addEventListener("change", () => {
+      state.wrap = els.boundary.value === "wrap";
+    });
+    els.pattern.addEventListener("change", () => placePattern(els.pattern.value));
+
+    ["cols", "rows"].forEach((id) => {
+      els[id].addEventListener("input", () => {
+        syncLabels();
+        rebuild(false);
+      });
+    });
+    els.cell.addEventListener("input", () => {
+      syncLabels();
+      state.cell = Number(els.cell.value);
+      resizeCanvas();
+      draw();
+    });
+    els.speed.addEventListener("input", () => {
+      syncLabels();
+      state.speed = Number(els.speed.value);
+      if (state.running) setRunning(true);
+    });
+    els.density.addEventListener("input", () => {
+      syncLabels();
+      state.density = Number(els.density.value) / 100;
+    });
+
+    canvas.addEventListener("pointerdown", (ev) => {
+      canvas.setPointerCapture(ev.pointerId);
+      state.drawing = true;
+      state.lastPaint = null;
+      setRunning(false);
+      paintAt(cellFromEvent(ev), true);
+    });
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!state.drawing) return;
+      paintAt(cellFromEvent(ev), false);
+    });
+    function endDraw() {
+      state.drawing = false;
+      state.lastPaint = null;
+    }
+    canvas.addEventListener("pointerup", endDraw);
+    canvas.addEventListener("pointercancel", endDraw);
+
+    window.addEventListener("keydown", (ev) => {
+      if (ev.target && ["INPUT", "SELECT", "TEXTAREA"].includes(ev.target.tagName)) return;
+      if (ev.code === "Space") {
+        ev.preventDefault();
+        setRunning(!state.running);
+      } else if (ev.key === "n" || ev.key === "N" || ev.key === "ArrowRight") {
+        setRunning(false);
+        step();
+      } else if (ev.key === "r" || ev.key === "R") {
+        randomFill();
+      } else if (ev.key === "c" || ev.key === "C") {
+        clearBoard();
+      } else if (ev.key === "p" || ev.key === "P") {
+        placePattern(els.pattern.value);
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      resizeCanvas();
+      draw();
+    });
+
+    syncLabels();
+    rebuild(true);
+  </script>
+</body>
+</html>

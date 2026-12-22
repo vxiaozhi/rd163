@@ -15,14 +15,17 @@ rd163/
 │   ├── params.zh-cn.toml   # 中文参数(搜索/首页/社交)
 │   ├── menu.zh-cn.toml     # 导航菜单
 │   ├── markup.toml         # Markdown 解析与代码高亮
-│   ├── permalinks.toml     # 文章永久链接
+│   ├── permalinks.toml     # 文章与互动页永久链接
+│   ├── security.toml       # 允许 HTML 作为互动页内容文件
 │   ├── taxonomies.toml     # 分类法(category/tag/series/author)
 │   ├── outputs.toml        # 输出格式(HTML/RSS/JSON)
 │   └── ...                 # pagination/sitemap/mediaTypes 等
 ├── archetypes/
-│   └── default.md          # 新文章模板(`hugo new` 使用)
+│   ├── default.md          # 新文章模板(`hugo new` 使用)
+│   └── pages.html          # 新互动页 HTML 模板
 ├── content/
 │   ├── posts/<category>/   # 文章(按分类分子目录,251 篇)
+│   ├── pages/<slug>/       # 互动页(完整 HTML 单页,可含自定义 JS/CSS)
 │   └── about.md            # 关于页
 ├── static/
 │   └── imgs/               # 博客图片资源(3377 张)
@@ -79,6 +82,20 @@ tags = ["go", "教程"]
 toc = true
 draft = false
 +++
+```
+
+## 写新互动页
+
+互动页用于存放自定义 HTML + JS + CSS 单页，不走 Markdown 文章模板。列表在 `/pages/`，单页地址为 `/pages/<slug>/`。
+
+```bash
+# 推荐:每个互动页一个目录,放入完整 HTML
+mkdir -p content/pages/<slug>
+# 将 AI 生成的单页保存为 content/pages/<slug>/index.html
+# 文件顶部可保留 TOML front matter(title/date/description),发布时会自动去掉
+
+# 也可以生成单文件草稿
+hugo new content pages/<slug>.html
 ```
 
 ## 文章来源

@@ -563,3 +563,40 @@ header {
     border-color: var(--brand-primary) !important;
   }
 }
+
+// ---------- 互动页列表 ----------
+.pages-index-desc,
+.pages-list-desc,
+.pages-index-empty {
+  color: var(--global-font-secondary-color);
+}
+
+.pages-index-intro {
+  margin-bottom: 1.5rem;
+}
+
+.pages-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.pages-list-item {
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--global-border-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.pages-list-title {
+  margin: 0 0 0.4rem;
+  font-size: 1.15rem;
+}
+
+.pages-list-desc {
+  margin: 0 0 0.55rem;
+}
+
+.pages-list-meta {
+  font-size: 0.9rem;
+  color: var(--global-font-secondary-color);
+}

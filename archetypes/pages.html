@@ -1,0 +1,23 @@
++++
+title = "{{ replace .File.ContentBaseName "-" " " | title }}"
+date = {{ .Date }}
+description = ""
+draft = true
++++
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ replace .File.ContentBaseName "-" " " | title }}</title>
+  <style>
+    body { margin: 0; font-family: "Noto Sans SC", system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <h1>{{ replace .File.ContentBaseName "-" " " | title }}</h1>
+  <script>
+    // 在这里编写交互逻辑
+  </script>
+</body>
+</html>
