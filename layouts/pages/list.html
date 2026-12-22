@@ -1,0 +1,43 @@
+{{- define "title" -}}
+    {{- if (gt .Paginator.PageNumber 1) -}}
+        {{ $pageNumber := printf "%v %v %v" (T "prefixPageNumber") .Paginator.PageNumber (T "suffixPageNumber") }}
+        {{- .Title }} {{ $pageNumber }} - {{ .Site.Title -}}
+    {{- else -}}
+        {{- .Title }} - {{ .Site.Title -}}
+    {{- end -}}
+{{- end -}}
+
+{{- define "content" -}}
+    <div class="page archive pages-index">
+        <h2 class="single-title">{{ .Title }}</h2>
+        {{- with .Description -}}
+            <p class="pages-index-desc">{{ . }}</p>
+        {{- end -}}
+        {{- with .Content -}}
+            <div class="content pages-index-intro">{{ . }}</div>
+        {{- end -}}
+
+        {{- if .Pages -}}
+            <div class="pages-list">
+                {{- range .Pages -}}
+                    <article class="pages-list-item">
+                        <h3 class="pages-list-title">
+                            <a href="{{ .RelPermalink }}">{{ .Title }}</a>
+                        </h3>
+                        {{- with .Description -}}
+                            <p class="pages-list-desc">{{ . }}</p>
+                        {{- end -}}
+                        <div class="pages-list-meta">
+                            {{- $.Site.Params.dateFormat | default "2006-01-02" | .Date.Format -}}
+                            &nbsp;·&nbsp;
+                            <a href="{{ .RelPermalink }}">打开页面</a>
+                        </div>
+                    </article>
+                {{- end -}}
+            </div>
+            {{- partial "paginator.html" . -}}
+        {{- else -}}
+            <p class="pages-index-empty">还没有互动页。</p>
+        {{- end -}}
+    </div>
+{{- end -}}

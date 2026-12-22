@@ -1,0 +1,5 @@
+{{- /*
+  互动页单页：原样输出完整 HTML 文档，不套 DoIt 文章模板。
+  RawContent 不含 front matter，便于直接投放 AI 生成的 HTML 单页。
+*/ -}}
+{{- .RawContent | safeHTML -}}
