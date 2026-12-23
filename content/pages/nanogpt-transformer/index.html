@@ -1,0 +1,1035 @@
++++
+title = "nanoGPT Transformer 原理"
+date = 2026-12-23
+description = "以 nanoGPT 的 GPT 前向计算为蓝本，逐步可视化 decoder-only Transformer：embedding、因果注意力、MLP 与下一 token 概率。"
++++
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>nanoGPT Transformer 原理 · 互动页</title>
+  <meta name="description" content="以 nanoGPT 的 GPT 前向计算为蓝本，逐步可视化 decoder-only Transformer 的每一步计算。">
+  <style>
+    :root {
+      --bg: #0b0d14;
+      --panel: #141824;
+      --panel-2: #1b2130;
+      --line: #2a3348;
+      --text: #eef1f8;
+      --muted: #9aa3b8;
+      --brand: #5b6cff;
+      --brand-2: #06b6d4;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --danger: #fb7185;
+      --radius: 12px;
+      --shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(1200px 500px at 10% -10%, rgba(91, 108, 255, 0.18), transparent 55%),
+        radial-gradient(900px 400px at 100% 0%, rgba(6, 182, 212, 0.12), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+
+    a { color: var(--brand-2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .wrap {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+    }
+
+    header.app-header {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: flex-end;
+      margin-bottom: 16px;
+    }
+
+    .eyebrow {
+      color: var(--muted);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 4px 0 6px;
+      font-size: clamp(26px, 4vw, 38px);
+      letter-spacing: -0.03em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      max-width: 52rem;
+      line-height: 1.6;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 14px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 250px minmax(0, 1fr) 280px;
+      gap: 16px;
+    }
+
+    .stage, .panel, .steps-panel {
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .stage, .panel, .steps-panel { padding: 14px; }
+
+    .toolbar, .stats, .row, .btn-row, .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .toolbar { margin-bottom: 12px; }
+
+    button, select, input[type="text"], input[type="number"] {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+    }
+
+    input[type="text"] { min-width: min(100%, 220px); flex: 1; }
+
+    button {
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+
+    button:hover { border-color: var(--brand); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.primary {
+      background: linear-gradient(135deg, var(--brand), #4452ff);
+      border-color: transparent;
+      font-weight: 650;
+    }
+
+    button.ghost { background: transparent; }
+
+    .panel h2, .steps-panel h2, .stage h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .field label {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .hint, .help, .note {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .help { margin-top: 14px; }
+
+    .note {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel-2);
+    }
+
+    .step-list {
+      display: grid;
+      gap: 4px;
+      max-height: min(70vh, 760px);
+      overflow: auto;
+    }
+
+    .step-item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border-color: transparent;
+      padding: 7px 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .step-item.active {
+      color: var(--text);
+      background: var(--panel-2);
+      border-color: var(--brand);
+    }
+
+    .step-item .idx {
+      display: inline-block;
+      min-width: 1.6em;
+      color: var(--brand-2);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .explain {
+      margin: 0 0 12px;
+      line-height: 1.65;
+    }
+
+    .formula {
+      display: inline-block;
+      margin: 0 0 12px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #0d1220;
+      border: 1px solid var(--line);
+      color: #dbe4ff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+    }
+
+    .tokens { margin-bottom: 12px; }
+
+    .token {
+      min-width: 42px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .token small {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .token.active {
+      border-color: var(--brand-2);
+      box-shadow: 0 0 0 1px var(--brand-2) inset;
+    }
+
+    .viz-scroll {
+      overflow: auto;
+      border: 1px solid #1c2436;
+      border-radius: 10px;
+      background: #080a10;
+      padding: 10px;
+    }
+
+    table.mat {
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+    }
+
+    table.mat th, table.mat td {
+      border: 1px solid #243049;
+      padding: 4px 6px;
+      text-align: center;
+      min-width: 46px;
+    }
+
+    table.mat th {
+      color: var(--muted);
+      background: #101624;
+      font-weight: 600;
+    }
+
+    table.mat td.sel, table.mat th.sel {
+      outline: 1px solid var(--brand-2);
+    }
+
+    table.mat td.masked {
+      color: #6b7280;
+      background: #0b0f18 !important;
+    }
+
+    .bars {
+      display: grid;
+      gap: 6px;
+      margin-top: 12px;
+    }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 42px 1fr 64px;
+      gap: 8px;
+      align-items: center;
+      font-size: 12px;
+    }
+
+    .bar-track {
+      height: 10px;
+      border-radius: 999px;
+      background: #1a2233;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--brand), var(--brand-2));
+    }
+
+    .stats {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .stats strong { color: var(--text); font-variant-numeric: tabular-nums; }
+
+    kbd {
+      display: inline-block;
+      padding: 0 5px;
+      border: 1px solid var(--line);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--panel-2);
+      font-size: 11px;
+    }
+
+    @media (max-width: 1080px) {
+      .layout { grid-template-columns: 1fr; }
+      header.app-header { display: block; }
+      .nav-links { margin-top: 12px; }
+      .step-list { max-height: 220px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="app-header">
+      <div>
+        <div class="eyebrow">互动页 / Transformer</div>
+        <h1>nanoGPT 原理演示</h1>
+        <p class="subtitle">按 Karpathy nanoGPT 的 GPT 前向路径，把 decoder-only Transformer 的每一步计算拆开。这里用教学尺寸的同构微型模型，方便逐步查看矩阵，而不是加载真实 GPT-2 权重。</p>
+      </div>
+      <nav class="nav-links">
+        <a href="/pages/">全部互动页</a>
+        <a href="https://github.com/karpathy/nanoGPT" target="_blank" rel="noreferrer">nanoGPT 源码</a>
+        <a href="/">返回首页</a>
+      </nav>
+    </header>
+
+    <p class="note">计算顺序对齐 nanoGPT <code>model.py</code>：<code>wte + wpe</code> → Block（<code>ln_1</code> → CausalSelfAttention → 残差 → <code>ln_2</code> → MLP → 残差）→ <code>ln_f</code> → <code>lm_head</code>。权重由固定种子生成，用来展示流程；随机微型模型不会写出通顺句子。</p>
+
+    <div class="toolbar">
+      <input id="input-text" type="text" maxlength="16" value="注意力" aria-label="输入短文本">
+      <button class="primary" id="btn-run" type="button">重新计算</button>
+      <button id="btn-ex-zh" type="button">示例：注意力</button>
+      <button id="btn-ex-en" type="button">示例：hello</button>
+      <button id="btn-prev" type="button">上一步</button>
+      <button class="primary" id="btn-next" type="button">下一步</button>
+      <button id="btn-play" type="button">自动播放</button>
+    </div>
+
+    <div class="layout">
+      <aside class="steps-panel">
+        <h2>计算步骤</h2>
+        <div class="step-list" id="step-list"></div>
+      </aside>
+
+      <section class="stage">
+        <h2 id="step-title">分词</h2>
+        <p class="explain" id="step-explain"></p>
+        <div class="formula" id="step-formula"></div>
+        <div class="tokens chip-row" id="token-row"></div>
+        <div class="viz-scroll" id="viz"></div>
+        <div class="bars" id="bars"></div>
+        <div class="stats">
+          <span>步骤 <strong id="stat-step">1 / 1</strong></span>
+          <span>序列 <strong id="stat-seq">-</strong></span>
+          <span>当前 token <strong id="stat-tok">-</strong></span>
+          <span>层 / 头 <strong id="stat-lh">-</strong></span>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <h2>查看选项</h2>
+        <div class="field">
+          <label for="sel-layer">Transformer 层</label>
+          <select id="sel-layer"></select>
+        </div>
+        <div class="field">
+          <label for="sel-head">注意力头</label>
+          <select id="sel-head"></select>
+        </div>
+        <div class="field">
+          <label>教学超参</label>
+          <div class="hint" id="cfg-text"></div>
+        </div>
+        <div class="help">
+          点选上方 token，可高亮该位置的向量或作为注意力 query。矩阵可横向滚动。<br>
+          快捷键：<kbd>←</kbd> <kbd>→</kbd> 切换步骤，<kbd>空格</kbd> 播放/暂停。
+        </div>
+        <div class="help">
+          nanoGPT 默认是 GPT-2 结构：因果自注意力、Pre-LN、GELU MLP、lm_head 与 token embedding 权重共享。本页保持同一数据流，只把 <code>n_embd</code> / 层数 / 头数缩小。
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const CFG = {
+      n_layer: 2,
+      n_head: 2,
+      n_embd: 8,
+      block_size: 8,
+      seed: 163,
+      bias: true
+    };
+
+    const state = {
+      text: "注意力",
+      tokens: [],
+      vocab: [],
+      stoi: {},
+      weights: null,
+      cache: null,
+      steps: [],
+      stepIndex: 0,
+      tokenIndex: 0,
+      layer: 0,
+      head: 0,
+      playing: false,
+      timer: null
+    };
+
+    function mulberry32(a) {
+      return function () {
+        a |= 0;
+        a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+
+    function randn(rng) {
+      let u = 0, v = 0;
+      while (u === 0) u = rng();
+      while (v === 0) v = rng();
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    }
+
+    function zeros(r, c) {
+      return Array.from({ length: r }, () => Array(c).fill(0));
+    }
+
+    function clone2(m) {
+      return m.map((row) => row.slice());
+    }
+
+    function erf(x) {
+      const sign = x < 0 ? -1 : 1;
+      const ax = Math.abs(x);
+      const t = 1 / (1 + 0.3275911 * ax);
+      const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
+      return sign * y;
+    }
+
+    function gelu(x) {
+      return 0.5 * x * (1 + erf(x / Math.SQRT2));
+    }
+
+    function matVecLinear(x, w, b) {
+      const out = Array(w.length).fill(0);
+      for (let o = 0; o < w.length; o++) {
+        let s = b ? b[o] : 0;
+        for (let i = 0; i < x.length; i++) s += x[i] * w[o][i];
+        out[o] = s;
+      }
+      return out;
+    }
+
+    function applyLinear(X, layer) {
+      return X.map((row) => matVecLinear(row, layer.w, layer.b));
+    }
+
+    function layerNorm(X, ln) {
+      return X.map((row) => {
+        const n = row.length;
+        let mean = 0;
+        for (const v of row) mean += v;
+        mean /= n;
+        let varSum = 0;
+        for (const v of row) varSum += (v - mean) * (v - mean);
+        const inv = 1 / Math.sqrt(varSum / n + 1e-5);
+        return row.map((v, i) => ((v - mean) * inv) * ln.w[i] + ln.b[i]);
+      });
+    }
+
+    function addMat(A, B) {
+      return A.map((row, i) => row.map((v, j) => v + B[i][j]));
+    }
+
+    function softmaxRow(row) {
+      const m = Math.max(...row.filter((v) => Number.isFinite(v)));
+      const exps = row.map((v) => (Number.isFinite(v) ? Math.exp(v - m) : 0));
+      const z = exps.reduce((a, b) => a + b, 0) || 1;
+      return exps.map((v) => v / z);
+    }
+
+    function makeLinear(rng, nIn, nOut, useBias) {
+      const w = Array.from({ length: nOut }, () => Array.from({ length: nIn }, () => randn(rng) * 0.02));
+      const b = useBias ? Array(nOut).fill(0) : null;
+      return { w, b };
+    }
+
+    function makeLN(n) {
+      return { w: Array(n).fill(1), b: Array(n).fill(0) };
+    }
+
+    function initWeights(vocabSize) {
+      const rng = mulberry32(CFG.seed + vocabSize * 17);
+      const C = CFG.n_embd;
+      const wte = Array.from({ length: vocabSize }, () => Array.from({ length: C }, () => randn(rng) * 0.02));
+      const wpe = Array.from({ length: CFG.block_size }, () => Array.from({ length: C }, () => randn(rng) * 0.02));
+      const blocks = [];
+      for (let i = 0; i < CFG.n_layer; i++) {
+        blocks.push({
+          ln1: makeLN(C),
+          c_attn: makeLinear(rng, C, 3 * C, CFG.bias),
+          c_proj: makeLinear(rng, C, C, CFG.bias),
+          ln2: makeLN(C),
+          mlp_fc: makeLinear(rng, C, 4 * C, CFG.bias),
+          mlp_proj: makeLinear(rng, 4 * C, C, CFG.bias)
+        });
+      }
+      return { wte, wpe, blocks, ln_f: makeLN(C) };
+    }
+
+    function splitQKV(qkv, head) {
+      const C = CFG.n_embd;
+      const hs = C / CFG.n_head;
+      const start = head * hs;
+      const Q = [], K = [], V = [];
+      for (const row of qkv) {
+        Q.push(row.slice(start, start + hs));
+        K.push(row.slice(C + start, C + start + hs));
+        V.push(row.slice(2 * C + start, 2 * C + start + hs));
+      }
+      return { Q, K, V, hs };
+    }
+
+    function attentionHead(Q, K, V, hs) {
+      const T = Q.length;
+      const scale = 1 / Math.sqrt(hs);
+      const scores = zeros(T, T);
+      const masked = zeros(T, T);
+      const weights = zeros(T, T);
+      for (let i = 0; i < T; i++) {
+        for (let j = 0; j < T; j++) {
+          let dot = 0;
+          for (let k = 0; k < hs; k++) dot += Q[i][k] * K[j][k];
+          scores[i][j] = dot * scale;
+          masked[i][j] = j > i ? -Infinity : scores[i][j];
+        }
+        weights[i] = softmaxRow(masked[i]);
+      }
+      const Y = zeros(T, hs);
+      for (let i = 0; i < T; i++) {
+        for (let k = 0; k < hs; k++) {
+          let s = 0;
+          for (let j = 0; j < T; j++) s += weights[i][j] * V[j][k];
+          Y[i][k] = s;
+        }
+      }
+      return { scores, masked, weights, Y };
+    }
+
+    function concatHeads(headYs) {
+      const T = headYs[0].length;
+      return Array.from({ length: T }, (_, t) => headYs.flatMap((Y) => Y[t]));
+    }
+
+    function buildVocab(chars) {
+      const vocab = [...new Set(chars)];
+      const stoi = {};
+      vocab.forEach((ch, i) => { stoi[ch] = i; });
+      return { vocab, stoi };
+    }
+
+    function tokenize(text) {
+      let chars = Array.from(text || "").filter((ch) => ch !== "\n" && ch !== "\r");
+      if (!chars.length) chars = Array.from("hello");
+      const truncated = chars.length > CFG.block_size;
+      chars = chars.slice(0, CFG.block_size);
+      return { chars, truncated };
+    }
+
+    function forward(text) {
+      const { chars, truncated } = tokenize(text);
+      const { vocab, stoi } = buildVocab(chars);
+      const weights = initWeights(vocab.length);
+      const ids = chars.map((ch) => stoi[ch]);
+      const tok_emb = ids.map((id) => weights.wte[id].slice());
+      const pos_emb = ids.map((_, t) => weights.wpe[t].slice());
+      let x = addMat(tok_emb, pos_emb);
+      const blocks = [];
+
+      for (let l = 0; l < CFG.n_layer; l++) {
+        const blk = weights.blocks[l];
+        const ln1 = layerNorm(x, blk.ln1);
+        const qkv = applyLinear(ln1, blk.c_attn);
+        const heads = [];
+        for (let h = 0; h < CFG.n_head; h++) {
+          const split = splitQKV(qkv, h);
+          const att = attentionHead(split.Q, split.K, split.V, split.hs);
+          heads.push({ ...split, ...att });
+        }
+        const concat = concatHeads(heads.map((h) => h.Y));
+        const attn_proj = applyLinear(concat, blk.c_proj);
+        const resid1 = addMat(x, attn_proj);
+        const ln2 = layerNorm(resid1, blk.ln2);
+        const mlp_fc = applyLinear(ln2, blk.mlp_fc);
+        const mlp_gelu = mlp_fc.map((row) => row.map(gelu));
+        const mlp_proj = applyLinear(mlp_gelu, blk.mlp_proj);
+        const resid2 = addMat(resid1, mlp_proj);
+        blocks.push({
+          x_in: clone2(x), ln1, qkv, heads, concat, attn_proj, resid1, ln2, mlp_fc, mlp_gelu, mlp_proj, resid2
+        });
+        x = resid2;
+      }
+
+      const ln_f = layerNorm(x, weights.ln_f);
+      const logits = ln_f.map((row) => matVecLinear(row, weights.wte, null));
+      const probs = logits.map(softmaxRow);
+      return {
+        chars, truncated, vocab, stoi, ids, weights,
+        tok_emb, pos_emb, emb: addMat(tok_emb, pos_emb),
+        blocks, ln_f, logits, probs
+      };
+    }
+
+    function buildSteps() {
+      const steps = [
+        { id: "tokenize", title: "分词", formula: "idx = encode(text)", explain: "nanoGPT 可用字符级或 BPE。本页用字符级：每个字符映射成词表中的整数 id，得到形状为 (T,) 的 idx。" },
+        { id: "wte", title: "Token embedding", formula: "tok_emb = wte(idx)    # (T, n_embd)", explain: "对应 nanoGPT 的 self.transformer.wte。每个 token id 查出一行向量，作为该字符的内容表示。" },
+        { id: "wpe", title: "Position embedding", formula: "pos_emb = wpe(pos)    # (T, n_embd)", explain: "对应 self.transformer.wpe。GPT 不用正弦位置编码，而是为每个位置学习一行向量，告诉模型这个字出现在序列的哪一格。" },
+        { id: "emb", title: "相加得到输入", formula: "x = tok_emb + pos_emb", explain: "nanoGPT 前向里写的是 tok_emb + pos_emb，再经过 dropout。推理时 dropout 关闭，所以这里直接相加，得到进入第 0 个 Block 的 x。" }
+      ];
+      for (let l = 0; l < CFG.n_layer; l++) {
+        const p = "L" + l + " · ";
+        steps.push(
+          { id: "ln1", layer: l, title: p + "LayerNorm ln_1", formula: "x_ln = ln_1(x)", explain: "nanoGPT Block 是 Pre-LN：先做 LayerNorm，再进注意力。LayerNorm 在最后一维上减均值、除标准差，再乘权重加偏置。" },
+          { id: "qkv", layer: l, title: p + "投影 QKV", formula: "q, k, v = c_attn(x_ln).split(n_embd)", explain: "CausalSelfAttention.c_attn 是一次线性层，把 n_embd 映射到 3*n_embd，再切成 Q、K、V。" },
+          { id: "split", layer: l, title: p + "拆成多头", formula: "q = q.view(T, n_head, head_size).transpose", explain: "把通道维拆成 n_head 个头，每个头宽度 head_size = n_embd / n_head。切换右侧「注意力头」可查看不同头。" },
+          { id: "scores", layer: l, title: p + "注意力分数", formula: "att = (q @ k.T) * (1 / sqrt(head_size))", explain: "每个 query 位置与所有 key 做点积，再除以 sqrt(head_size)，避免维度升高后 softmax 饱和。点选 token 可查看该 query 对各个 key 的分数。" },
+          { id: "mask", layer: l, title: p + "因果 mask", formula: "att = att.masked_fill(tril == 0, -inf)", explain: "nanoGPT 用下三角 tril 做因果约束：位置 i 只能看见 j ≤ i，未来位置被填成 -inf，生成时不能偷看后面的字。" },
+          { id: "softmax", layer: l, title: p + "注意力权重", formula: "att = softmax(att, dim=-1)", explain: "对每一行做 softmax，得到该 query 对可见 key 的权重，行和为 1。热力图里越亮表示权重越大。" },
+          { id: "attv", layer: l, title: p + "加权求和 V", formula: "y = att @ v", explain: "用注意力权重对 V 做加权求和，得到每个位置、当前头的输出向量。" },
+          { id: "proj", layer: l, title: p + "拼头并投影", formula: "y = c_proj(concat heads)", explain: "各个头的输出在通道维拼接回 n_embd，再经 c_proj 线性变换，得到注意力子层输出。" },
+          { id: "resid1", layer: l, title: p + "注意力残差", formula: "x = x + attn(ln_1(x))", explain: "残差连接把注意力输出加回进入该 Block 之前的 x，保留原来的信息通路。" },
+          { id: "ln2", layer: l, title: p + "LayerNorm ln_2", formula: "x_ln2 = ln_2(x)", explain: "MLP 之前的第二次 Pre-LN。" },
+          { id: "mlp_fc", layer: l, title: p + "MLP 升维", formula: "h = c_fc(x_ln2)    # n_embd → 4*n_embd", explain: "nanoGPT MLP 先把维度扩大 4 倍，对应 model.py 里的 c_fc。" },
+          { id: "mlp_gelu", layer: l, title: p + "GELU 激活", formula: "h = gelu(h)", explain: "GPT-2 / nanoGPT 使用 GELU，而不是 ReLU。负值不会被一刀切成 0。" },
+          { id: "mlp_proj", layer: l, title: p + "MLP 降维", formula: "h = c_proj(h)    # 4*n_embd → n_embd", explain: "MLP 的第二个线性层把宽度投回 n_embd。" },
+          { id: "resid2", layer: l, title: p + "MLP 残差", formula: "x = x + mlp(ln_2(x))", explain: "第二次残差之后，得到该 Block 的输出，并作为下一层的输入。" }
+        );
+      }
+      steps.push(
+        { id: "lnf", title: "最终 LayerNorm ln_f", formula: "x = ln_f(x)", explain: "所有 Block 走完后，nanoGPT 再做一次 ln_f，然后才进入语言模型头。" },
+        { id: "logits", title: "lm_head logits", formula: "logits = lm_head(x)    # tied with wte", explain: "lm_head 把每个位置的向量投到词表大小。nanoGPT 默认与 wte 权重共享，所以这里用 tok_emb 的转置来算 logits。" },
+        { id: "probs", title: "下一 token 概率", formula: "probs = softmax(logits[-1])", explain: "对最后一个位置的 logits 做 softmax，得到下一个字符的概率分布。教学随机权重下分布接近均匀，重点是看清这一步如何从隐藏状态变成词表分数。" }
+      );
+      return steps;
+    }
+
+    function fmt(v, digits) {
+      if (!Number.isFinite(v)) return v === -Infinity ? "-inf" : "nan";
+      if (digits === 0) return String(Math.round(v));
+      return v.toFixed(digits == null ? 2 : digits);
+    }
+
+    function heatColor(v, min, max) {
+      if (!Number.isFinite(v)) return "#0b0f18";
+      const t = (v - min) / ((max - min) || 1);
+      const r = Math.round(20 + t * 90);
+      const g = Math.round(40 + t * 140);
+      const b = Math.round(90 + (1 - t) * 80);
+      return "rgb(" + r + "," + g + "," + b + ")";
+    }
+
+    function matrixRange(mat) {
+      let min = Infinity, max = -Infinity;
+      for (const row of mat) {
+        for (const v of row) {
+          if (!Number.isFinite(v)) continue;
+          if (v < min) min = v;
+          if (v > max) max = v;
+        }
+      }
+      if (!Number.isFinite(min)) return { min: 0, max: 1 };
+      return { min, max };
+    }
+
+    function renderMatrix(mat, rowLabels, colLabels, opt) {
+      opt = opt || {};
+      const range = matrixRange(mat);
+      const digits = opt.digits;
+      let html = "<table class='mat'><thead><tr><th></th>";
+      colLabels.forEach((c, j) => {
+        html += "<th class='" + (opt.selCol === j ? "sel" : "") + "'>" + escapeHtml(c) + "</th>";
+      });
+      html += "</tr></thead><tbody>";
+      mat.forEach((row, i) => {
+        html += "<tr><th class='" + (opt.selRow === i ? "sel" : "") + "'>" + escapeHtml(rowLabels[i]) + "</th>";
+        row.forEach((v, j) => {
+          const masked = opt.maskFuture && j > i;
+          const bg = masked ? "" : "background:" + heatColor(v, range.min, range.max);
+          html += "<td class='" + (masked ? "masked " : "") + (opt.selRow === i ? "sel" : "") + "' style='" + bg + "'>" + (masked ? "mask" : fmt(v, digits)) + "</td>";
+        });
+        html += "</tr>";
+      });
+      html += "</tbody></table>";
+      return html;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    }
+
+    function tokenLabels() {
+      return state.cache.chars.map((ch, i) => i + ":" + ch);
+    }
+
+    function dimLabels(n, prefix) {
+      return Array.from({ length: n }, (_, i) => (prefix || "d") + i);
+    }
+
+    function currentStep() {
+      return state.steps[state.stepIndex];
+    }
+
+    function syncLayerHeadFromStep() {
+      const step = currentStep();
+      if (typeof step.layer === "number") state.layer = step.layer;
+    }
+
+    function renderTokens() {
+      const row = document.getElementById("token-row");
+      row.innerHTML = state.cache.chars.map((ch, i) => {
+        const active = i === state.tokenIndex ? " active" : "";
+        return "<button class='token" + active + "' data-i='" + i + "' type='button'>" + escapeHtml(ch) + "<small>id " + state.cache.ids[i] + " · t" + i + "</small></button>";
+      }).join("");
+      row.querySelectorAll(".token").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.tokenIndex = Number(btn.dataset.i);
+          render();
+        });
+      });
+    }
+
+    function renderBars(labels, values) {
+      const max = Math.max(...values, 1e-9);
+      document.getElementById("bars").innerHTML = labels.map((lb, i) => {
+        const pct = Math.max(0, values[i]) / max * 100;
+        return "<div class='bar-row'><span>" + escapeHtml(lb) + "</span><div class='bar-track'><div class='bar-fill' style='width:" + pct.toFixed(1) + "%'></div></div><span>" + fmt(values[i]) + "</span></div>";
+      }).join("");
+    }
+
+    function renderViz() {
+      const cache = state.cache;
+      const step = currentStep();
+      const viz = document.getElementById("viz");
+      const bars = document.getElementById("bars");
+      bars.innerHTML = "";
+      const rows = tokenLabels();
+      const t = Math.min(state.tokenIndex, cache.chars.length - 1);
+      state.tokenIndex = t;
+      const L = state.layer;
+      const H = state.head;
+      const block = cache.blocks[L];
+      const C = CFG.n_embd;
+      const hs = C / CFG.n_head;
+
+      if (step.id === "tokenize") {
+        const mat = cache.chars.map((ch, i) => [i, cache.ids[i]]);
+        viz.innerHTML = renderMatrix(mat, cache.chars, ["位置 t", "token id"], { selRow: t, digits: 0 });
+        return;
+      }
+      if (step.id === "wte") {
+        viz.innerHTML = renderMatrix(cache.tok_emb, rows, dimLabels(C), { selRow: t });
+        renderBars(dimLabels(C), cache.tok_emb[t]);
+        return;
+      }
+      if (step.id === "wpe") {
+        viz.innerHTML = renderMatrix(cache.pos_emb, rows, dimLabels(C), { selRow: t });
+        renderBars(dimLabels(C), cache.pos_emb[t]);
+        return;
+      }
+      if (step.id === "emb") {
+        viz.innerHTML = renderMatrix(cache.emb, rows, dimLabels(C), { selRow: t });
+        renderBars(dimLabels(C), cache.emb[t]);
+        return;
+      }
+      if (step.id === "ln1") {
+        viz.innerHTML = renderMatrix(block.ln1, rows, dimLabels(C), { selRow: t });
+        renderBars(dimLabels(C), block.ln1[t]);
+        return;
+      }
+      if (step.id === "qkv") {
+        const labels = dimLabels(C, "q").concat(dimLabels(C, "k"), dimLabels(C, "v"));
+        viz.innerHTML = renderMatrix(block.qkv, rows, labels, { selRow: t });
+        return;
+      }
+      if (step.id === "split") {
+        const head = block.heads[H];
+        const labels = dimLabels(hs, "q").concat(dimLabels(hs, "k"), dimLabels(hs, "v"));
+        const mat = head.Q.map((q, i) => q.concat(head.K[i], head.V[i]));
+        viz.innerHTML = "<p class='hint'>当前头 " + H + "，head_size = " + hs + "</p>" + renderMatrix(mat, rows, labels, { selRow: t });
+        return;
+      }
+      if (step.id === "scores") {
+        viz.innerHTML = renderMatrix(block.heads[H].scores, rows, rows, { selRow: t });
+        renderBars(rows, block.heads[H].scores[t]);
+        return;
+      }
+      if (step.id === "mask") {
+        viz.innerHTML = renderMatrix(block.heads[H].masked, rows, rows, { selRow: t, maskFuture: true });
+        return;
+      }
+      if (step.id === "softmax") {
+        viz.innerHTML = renderMatrix(block.heads[H].weights, rows, rows, { selRow: t });
+        renderBars(rows, block.heads[H].weights[t]);
+        return;
+      }
+      if (step.id === "attv") {
+        viz.innerHTML = renderMatrix(block.heads[H].Y, rows, dimLabels(hs), { selRow: t });
+        renderBars(dimLabels(hs), block.heads[H].Y[t]);
+        return;
+      }
+      if (step.id === "proj") {
+        viz.innerHTML = "<p class='hint'>左侧是多头拼接 concat，右侧语义对应 c_proj 之后的注意力输出。</p>" +
+          renderMatrix(block.concat, rows, dimLabels(C), { selRow: t }) +
+          "<div style='height:10px'></div>" +
+          renderMatrix(block.attn_proj, rows, dimLabels(C, "p"), { selRow: t });
+        return;
+      }
+      if (step.id === "resid1") {
+        viz.innerHTML = renderMatrix(block.resid1, rows, dimLabels(C), { selRow: t });
+        renderBars(dimLabels(C), block.resid1[t]);
+        return;
+      }
+      if (step.id === "ln2") {
+        viz.innerHTML = renderMatrix(block.ln2, rows, dimLabels(C), { selRow: t });
+        return;
+      }
+      if (step.id === "mlp_fc") {
+        viz.innerHTML = renderMatrix(block.mlp_fc, rows, dimLabels(4 * C, "h"), { selRow: t });
+        return;
+      }
+      if (step.id === "mlp_gelu") {
+        viz.innerHTML = renderMatrix(block.mlp_gelu, rows, dimLabels(4 * C, "h"), { selRow: t });
+        return;
+      }
+      if (step.id === "mlp_proj") {
+        viz.innerHTML = renderMatrix(block.mlp_proj, rows, dimLabels(C), { selRow: t });
+        return;
+      }
+      if (step.id === "resid2") {
+        viz.innerHTML = renderMatrix(block.resid2, rows, dimLabels(C), { selRow: t });
+        renderBars(dimLabels(C), block.resid2[t]);
+        return;
+      }
+      if (step.id === "lnf") {
+        viz.innerHTML = renderMatrix(cache.ln_f, rows, dimLabels(C), { selRow: t });
+        return;
+      }
+      if (step.id === "logits") {
+        viz.innerHTML = renderMatrix(cache.logits, rows, cache.vocab, { selRow: t });
+        renderBars(cache.vocab, cache.logits[t]);
+        return;
+      }
+      if (step.id === "probs") {
+        const last = cache.chars.length - 1;
+        viz.innerHTML = renderMatrix(cache.probs, rows, cache.vocab, { selRow: last });
+        renderBars(cache.vocab, cache.probs[last]);
+      }
+    }
+
+    function renderStepList() {
+      const list = document.getElementById("step-list");
+      list.innerHTML = state.steps.map((step, i) => {
+        const active = i === state.stepIndex ? " active" : "";
+        return "<button class='step-item" + active + "' data-i='" + i + "' type='button'><span class='idx'>" + (i + 1) + "</span>" + escapeHtml(step.title) + "</button>";
+      }).join("");
+      list.querySelectorAll(".step-item").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.stepIndex = Number(btn.dataset.i);
+          syncLayerHeadFromStep();
+          render();
+        });
+      });
+      const active = list.querySelector(".step-item.active");
+      if (active) active.scrollIntoView({ block: "nearest" });
+    }
+
+    function fillSelectors() {
+      const layerSel = document.getElementById("sel-layer");
+      const headSel = document.getElementById("sel-head");
+      layerSel.innerHTML = Array.from({ length: CFG.n_layer }, (_, i) => "<option value='" + i + "'>第 " + i + " 层</option>").join("");
+      headSel.innerHTML = Array.from({ length: CFG.n_head }, (_, i) => "<option value='" + i + "'>头 " + i + "</option>").join("");
+      layerSel.value = String(state.layer);
+      headSel.value = String(state.head);
+      document.getElementById("cfg-text").textContent =
+        "n_layer=" + CFG.n_layer + "，n_head=" + CFG.n_head + "，n_embd=" + CFG.n_embd +
+        "，block_size=" + CFG.block_size + "，vocab=" + state.cache.vocab.length +
+        "，seed=" + CFG.seed + "。真实 nanoGPT/GPT-2 常用 n_embd=768、12 层、12 头。";
+    }
+
+    function render() {
+      const step = currentStep();
+      document.getElementById("step-title").textContent = step.title;
+      document.getElementById("step-explain").textContent = step.explain;
+      document.getElementById("step-formula").textContent = step.formula;
+      document.getElementById("stat-step").textContent = (state.stepIndex + 1) + " / " + state.steps.length;
+      document.getElementById("stat-seq").textContent = state.cache.chars.join("") + (state.cache.truncated ? "（已截断）" : "");
+      document.getElementById("stat-tok").textContent = state.cache.chars[state.tokenIndex] + " @ t" + state.tokenIndex;
+      document.getElementById("stat-lh").textContent = "L" + state.layer + " / H" + state.head;
+      document.getElementById("btn-prev").disabled = state.stepIndex === 0;
+      document.getElementById("btn-next").disabled = state.stepIndex === state.steps.length - 1;
+      document.getElementById("btn-play").textContent = state.playing ? "暂停" : "自动播放";
+      fillSelectors();
+      renderStepList();
+      renderTokens();
+      renderViz();
+    }
+
+    function recompute(resetStep) {
+      const input = document.getElementById("input-text").value;
+      state.cache = forward(input);
+      state.text = state.cache.chars.join("");
+      state.steps = buildSteps();
+      if (resetStep) state.stepIndex = 0;
+      if (state.tokenIndex >= state.cache.chars.length) state.tokenIndex = state.cache.chars.length - 1;
+      if (state.tokenIndex < 0) state.tokenIndex = 0;
+      render();
+    }
+
+    function stopPlay() {
+      state.playing = false;
+      if (state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
+      }
+    }
+
+    function togglePlay() {
+      if (state.playing) {
+        stopPlay();
+        render();
+        return;
+      }
+      state.playing = true;
+      render();
+      state.timer = setInterval(() => {
+        if (state.stepIndex >= state.steps.length - 1) {
+          stopPlay();
+          render();
+          return;
+        }
+        state.stepIndex += 1;
+        syncLayerHeadFromStep();
+        render();
+      }, 1100);
+    }
+
+    document.getElementById("btn-run").addEventListener("click", () => { stopPlay(); recompute(true); });
+    document.getElementById("btn-ex-zh").addEventListener("click", () => {
+      document.getElementById("input-text").value = "注意力";
+      stopPlay();
+      recompute(true);
+    });
+    document.getElementById("btn-ex-en").addEventListener("click", () => {
+      document.getElementById("input-text").value = "hello";
+      stopPlay();
+      recompute(true);
+    });
+    document.getElementById("btn-prev").addEventListener("click", () => {
+      stopPlay();
+      if (state.stepIndex > 0) state.stepIndex -= 1;
+      syncLayerHeadFromStep();
+      render();
+    });
+    document.getElementById("btn-next").addEventListener("click", () => {
+      stopPlay();
+      if (state.stepIndex < state.steps.length - 1) state.stepIndex += 1;
+      syncLayerHeadFromStep();
+      render();
+    });
+    document.getElementById("btn-play").addEventListener("click", togglePlay);
+    document.getElementById("sel-layer").addEventListener("change", (e) => {
+      const next = Number(e.target.value);
+      const step = currentStep();
+      if (typeof step.layer === "number" && step.layer !== next) {
+        const idx = state.steps.findIndex((s) => s.id === step.id && s.layer === next);
+        if (idx >= 0) state.stepIndex = idx;
+      }
+      state.layer = next;
+      render();
+    });
+    document.getElementById("sel-head").addEventListener("change", (e) => {
+      state.head = Number(e.target.value);
+      render();
+    });
+    document.getElementById("input-text").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        stopPlay();
+        recompute(true);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+      if (e.key === "ArrowRight") document.getElementById("btn-next").click();
+      if (e.key === "ArrowLeft") document.getElementById("btn-prev").click();
+      if (e.key === " ") {
+        e.preventDefault();
+        togglePlay();
+      }
+    });
+
+    window.__nanogpt = {
+      state,
+      CFG,
+      forward,
+      recompute,
+      render
+    };
+
+    recompute(true);
+  </script>
+</body>
+</html>
