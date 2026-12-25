@@ -1,0 +1,1422 @@
++++
+title = "红黑树单步调试"
+date = 2026-12-25
+description = "把红黑树的查找、插入与删除拆成可回放的单步：比较、旋转、重新着色，并即时检查五条性质。"
++++
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>红黑树单步调试 · 互动页</title>
+  <meta name="description" content="把红黑树的查找、插入与删除拆成可回放的单步：比较、旋转、重新着色，并即时检查五条性质。">
+  <style>
+    :root {
+      --bg: #0b0d14;
+      --panel: #141824;
+      --panel-2: #1b2130;
+      --line: #2a3348;
+      --text: #eef1f8;
+      --muted: #9aa3b8;
+      --brand: #5b6cff;
+      --brand-2: #06b6d4;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --danger: #fb7185;
+      --radius: 12px;
+      --shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(1200px 500px at 10% -10%, rgba(91, 108, 255, 0.18), transparent 55%),
+        radial-gradient(900px 400px at 100% 0%, rgba(6, 182, 212, 0.12), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+
+    a { color: var(--brand-2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .wrap {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+    }
+
+    header.app-header {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: flex-end;
+      margin-bottom: 16px;
+    }
+
+    .eyebrow {
+      color: var(--muted);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 4px 0 6px;
+      font-size: clamp(26px, 4vw, 38px);
+      letter-spacing: -0.03em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      max-width: 54rem;
+      line-height: 1.6;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 14px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr) 300px;
+      gap: 16px;
+    }
+
+    .stage, .panel, .steps-panel {
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 14px;
+    }
+
+    .toolbar, .stats, .btn-row, .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .toolbar { margin-bottom: 12px; }
+
+    button, select, input[type="number"] {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+    }
+
+    input[type="number"] { width: 96px; }
+
+    button {
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+
+    button:hover { border-color: var(--brand); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.primary {
+      background: linear-gradient(135deg, var(--brand), #4452ff);
+      border-color: transparent;
+      font-weight: 650;
+    }
+
+    button.ghost { background: transparent; }
+
+    .panel h2, .steps-panel h2, .stage h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .field label, .hint, .help, .note {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .help { margin-top: 14px; font-size: 12px; }
+
+    .note, .explain, .msg {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel-2);
+      line-height: 1.55;
+      font-size: 13px;
+    }
+
+    .msg.ok { border-color: color-mix(in srgb, var(--ok) 50%, var(--line)); }
+    .msg.bad { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); color: #fecdd3; }
+    .msg.warn { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+
+    .step-list {
+      display: grid;
+      gap: 4px;
+      max-height: min(70vh, 760px);
+      overflow: auto;
+    }
+
+    .step-item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border-color: transparent;
+      padding: 7px 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .step-item.active {
+      color: var(--text);
+      background: var(--panel-2);
+      border-color: var(--brand);
+    }
+
+    .step-item .idx {
+      display: inline-block;
+      min-width: 1.6em;
+      color: var(--brand-2);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tree-shell {
+      overflow: auto;
+      border-radius: 10px;
+      background: #080a10;
+      border: 1px solid #1c2436;
+      min-height: 360px;
+    }
+
+    svg.tree { display: block; min-width: 100%; }
+
+    .code {
+      margin: 0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #0c1018;
+      border: 1px solid var(--line);
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      overflow: auto;
+      max-height: 280px;
+      white-space: pre;
+    }
+
+    .code .ln { color: #667089; display: inline-block; width: 1.8em; }
+    .code .hl {
+      display: block;
+      background: rgba(91, 108, 255, 0.22);
+      margin: 0 -12px;
+      padding: 0 12px;
+    }
+
+    .stats {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .stats strong { color: var(--text); font-variant-numeric: tabular-nums; }
+
+    .props {
+      display: grid;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .prop {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .prop b.ok { color: var(--ok); }
+    .prop b.bad { color: var(--danger); }
+
+    kbd {
+      display: inline-block;
+      padding: 0 5px;
+      border: 1px solid var(--line);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--panel-2);
+      font-size: 11px;
+    }
+
+    @media (max-width: 1100px) {
+      .layout { grid-template-columns: 1fr; }
+      header.app-header { display: block; }
+      .nav-links { margin-top: 12px; }
+      .step-list { max-height: 220px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="app-header">
+      <div>
+        <div class="eyebrow">互动页 / Data Structure</div>
+        <h1>红黑树单步调试</h1>
+        <p class="subtitle">红黑树用颜色和旋转维持近似平衡。这里把查找、插入、删除拆成可回放的步骤：每走一步都能看到当前结点、伪代码行，以及五条性质是否仍然成立。</p>
+      </div>
+      <nav class="nav-links">
+        <a href="/pages/">全部互动页</a>
+        <a href="/">返回首页</a>
+      </nav>
+    </header>
+
+    <p class="note">实现按 CLRS 红黑树：NIL 哨兵为黑色；新插入结点先着红色，再按叔父结点颜色决定重新着色或旋转。删除时按兄弟结点及其孩子的颜色分情形修复。</p>
+
+    <div class="toolbar">
+      <input id="input-key" type="number" step="1" value="13" aria-label="结点键值">
+      <button class="primary" id="btn-insert" type="button">插入</button>
+      <button id="btn-delete" type="button">删除</button>
+      <button id="btn-search" type="button">查找</button>
+      <button id="btn-prev" type="button">上一步</button>
+      <button class="primary" id="btn-next" type="button">下一步</button>
+      <button id="btn-play" type="button">自动播放</button>
+      <button class="ghost" id="btn-reset" type="button">重置本步操作</button>
+      <button class="ghost" id="btn-clear" type="button">清空树</button>
+      <button id="btn-preset" type="button">载入示例序列</button>
+    </div>
+
+    <div class="msg" id="msg">输入整数键，选择插入、删除或查找。空树、重复插入、删除不存在的键都会在这里提示。</div>
+
+    <div class="layout">
+      <aside class="steps-panel">
+        <h2>调试步骤</h2>
+        <div class="step-list" id="step-list"></div>
+      </aside>
+
+      <section class="stage">
+        <h2 id="step-title">就绪</h2>
+        <p class="explain" id="step-explain">当前没有正在回放的操作。插入或删除会先生成完整步骤，再用上一步 / 下一步单步查看。</p>
+        <div class="tree-shell" id="tree-shell">
+          <svg class="tree" id="tree" width="720" height="380" role="img" aria-label="红黑树"></svg>
+        </div>
+        <div class="stats">
+          <span>步骤 <strong id="stat-step">0 / 0</strong></span>
+          <span>结点数 <strong id="stat-n">0</strong></span>
+          <span>黑高 <strong id="stat-bh">1</strong></span>
+          <span>操作 <strong id="stat-op">—</strong></span>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <h2>伪代码</h2>
+        <pre class="code" id="code"></pre>
+        <h2 style="margin-top:14px">性质检查</h2>
+        <div class="props" id="props"></div>
+        <div class="help">
+          红结点表示红色，深色结点表示黑色，小方块是 NIL 叶。<br>
+          快捷键：<kbd>←</kbd> 上一步，<kbd>→</kbd> 下一步，<kbd>空格</kbd> 播放/暂停。<br>
+          示例序列会连续插入 7, 3, 18, 10, 22, 8, 11, 26, 2, 6, 13，再删除 18、11、3，覆盖旋转与重新着色。
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const RED = "red";
+    const BLACK = "black";
+
+    const CODE = {
+      idle: [
+        "等待操作",
+        "INSERT / DELETE / SEARCH"
+      ],
+      search: [
+        "SEARCH(T, k)",
+        "x = T.root",
+        "while x ≠ T.nil",
+        "  if k == x.key: 找到",
+        "  if k < x.key: x = x.left",
+        "  else: x = x.right",
+        "未找到"
+      ],
+      insert: [
+        "RB-INSERT(T, z)",
+        "按 BST 规则找到插入位置",
+        "z.color = RED",
+        "RB-INSERT-FIXUP(T, z)",
+        "while z.p.color == RED",
+        "  若叔父为红: 父与叔变黑, 祖父变红, z 上移",
+        "  若 z 是内侧孩子: 先对父结点旋转, 转为外侧",
+        "  父变黑, 祖父变红, 对祖父旋转",
+        "T.root.color = BLACK"
+      ],
+      delete: [
+        "RB-DELETE(T, z)",
+        "定位待删结点 z",
+        "若 z 有两个孩子: 用后继 y 的键替换 z, 改为删除 y",
+        "用 y 的唯一孩子 x 接替 y",
+        "若 y 原为黑色: RB-DELETE-FIXUP(T, x)",
+        "情形1 兄弟为红: 重新着色并旋转父结点",
+        "情形2 兄弟与两侄均黑: 兄弟变红, x 上移",
+        "情形3 内侧侄红、外侧侄黑: 旋转兄弟",
+        "情形4 外侧侄红: 按父色重绘并旋转父结点",
+        "x.color = BLACK"
+      ]
+    };
+
+    function createNil() {
+      const nil = { id: 0, key: null, color: BLACK, nil: true };
+      nil.left = nil.right = nil.parent = nil;
+      return nil;
+    }
+
+    function createTree() {
+      const nil = createNil();
+      return { root: nil, nil, nextId: 1 };
+    }
+
+    function makeNode(tree, key) {
+      const n = {
+        id: tree.nextId++,
+        key,
+        color: RED,
+        nil: false,
+        left: tree.nil,
+        right: tree.nil,
+        parent: tree.nil
+      };
+      return n;
+    }
+
+    function cloneTree(tree) {
+      const out = createTree();
+      out.nextId = tree.nextId;
+      const map = new Map();
+      map.set(tree.nil, out.nil);
+      function copy(n) {
+        if (n.nil) return out.nil;
+        if (map.has(n)) return map.get(n);
+        const c = { id: n.id, key: n.key, color: n.color, nil: false };
+        map.set(n, c);
+        c.left = copy(n.left);
+        c.right = copy(n.right);
+        return c;
+      }
+      function fixParent(n, p) {
+        if (n.nil) return;
+        n.parent = p;
+        fixParent(n.left, n);
+        fixParent(n.right, n);
+      }
+      out.root = copy(tree.root);
+      out.nil.parent = out.nil;
+      fixParent(out.root, out.nil);
+      return out;
+    }
+
+    function serialize(tree) {
+      function walk(n) {
+        if (n.nil) return null;
+        return { id: n.id, key: n.key, color: n.color, left: walk(n.left), right: walk(n.right) };
+      }
+      return walk(tree.root);
+    }
+
+    function countNodes(snap) {
+      if (!snap) return 0;
+      return 1 + countNodes(snap.left) + countNodes(snap.right);
+    }
+
+    function leftRotate(tree, x) {
+      const y = x.right;
+      x.right = y.left;
+      if (y.left !== tree.nil) y.left.parent = x;
+      y.parent = x.parent;
+      if (x.parent === tree.nil) tree.root = y;
+      else if (x === x.parent.left) x.parent.left = y;
+      else x.parent.right = y;
+      y.left = x;
+      x.parent = y;
+    }
+
+    function rightRotate(tree, y) {
+      const x = y.left;
+      y.left = x.right;
+      if (x.right !== tree.nil) x.right.parent = y;
+      x.parent = y.parent;
+      if (y.parent === tree.nil) tree.root = x;
+      else if (y === y.parent.left) y.parent.left = x;
+      else y.parent.right = x;
+      x.right = y;
+      y.parent = x;
+    }
+
+    function transplant(tree, u, v) {
+      if (u.parent === tree.nil) tree.root = v;
+      else if (u === u.parent.left) u.parent.left = v;
+      else u.parent.right = v;
+      v.parent = u.parent;
+    }
+
+    function treeMinimum(tree, x) {
+      while (x.left !== tree.nil) x = x.left;
+      return x;
+    }
+
+    function findNode(tree, key) {
+      let x = tree.root;
+      while (x !== tree.nil) {
+        if (key === x.key) return x;
+        x = key < x.key ? x.left : x.right;
+      }
+      return tree.nil;
+    }
+
+    function checkProps(tree) {
+      const issues = [];
+      const rootBlack = tree.root === tree.nil || tree.root.color === BLACK;
+      if (!rootBlack) issues.push("根结点不是黑色");
+
+      let redOk = true;
+      let bstOk = true;
+      let nilBlack = tree.nil.color === BLACK;
+      if (!nilBlack) issues.push("NIL 不是黑色");
+
+      function walk(n, lo, hi) {
+        if (n.nil) return 1;
+        if (n.color === RED) {
+          if (n.left.color === RED || n.right.color === RED) {
+            redOk = false;
+          }
+        }
+        if ((lo !== null && n.key <= lo) || (hi !== null && n.key >= hi)) bstOk = false;
+        const lb = walk(n.left, lo, n.key);
+        const rb = walk(n.right, n.key, hi);
+        if (lb !== rb) issues.push("结点 " + n.key + " 左右黑高不一致");
+        return lb + (n.color === BLACK ? 1 : 0);
+      }
+
+      const bh = walk(tree.root, null, null);
+      if (!redOk) issues.push("存在红结点带红孩子");
+      if (!bstOk) issues.push("不满足二叉搜索树有序");
+
+      const uniq = [...new Set(issues)];
+      return {
+        rootBlack,
+        redOk,
+        bhOk: uniq.every((s) => !s.includes("黑高")),
+        bstOk,
+        nilBlack,
+        blackHeight: tree.root === tree.nil ? 1 : bh,
+        ok: rootBlack && redOk && bstOk && nilBlack && uniq.every((s) => !s.includes("黑高")),
+        issues: uniq
+      };
+    }
+
+    function snapshotStep(tree, extra) {
+      return Object.assign({
+        snap: serialize(tree),
+        marks: {},
+        code: "idle",
+        line: 0,
+        title: "",
+        explain: ""
+      }, extra, { check: checkProps(tree) });
+    }
+
+    function buildSearchSteps(base, key) {
+      const tree = cloneTree(base);
+      const steps = [];
+      steps.push(snapshotStep(tree, {
+        code: "search", line: 1, title: "开始查找 " + key,
+        explain: "从根结点出发，按二叉搜索树规则向左或向右走。"
+      }));
+      let x = tree.root;
+      const path = [];
+      if (x === tree.nil) {
+        steps.push(snapshotStep(tree, {
+          code: "search", line: 6, title: "空树",
+          explain: "树是空的，查找失败。",
+          marks: {}
+        }));
+        return { steps, tree, found: false, message: "空树，找不到 " + key + "。" };
+      }
+      while (x !== tree.nil) {
+        path.push(x.id);
+        steps.push(snapshotStep(tree, {
+          code: "search", line: 2, title: "比较 " + key + " 与 " + x.key,
+          explain: "当前结点键值为 " + x.key + "。",
+          marks: { current: x.id, path: path.slice() }
+        }));
+        if (key === x.key) {
+          steps.push(snapshotStep(tree, {
+            code: "search", line: 3, title: "找到 " + key,
+            explain: "键值相等，查找成功。",
+            marks: { current: x.id, path: path.slice(), found: x.id }
+          }));
+          return { steps, tree, found: true, message: "找到键 " + key + "。" };
+        }
+        const goLeft = key < x.key;
+        steps.push(snapshotStep(tree, {
+          code: "search", line: goLeft ? 4 : 5,
+          title: goLeft ? "向左走" : "向右走",
+          explain: key + (goLeft ? " < " : " > ") + x.key + "，转向" + (goLeft ? "左" : "右") + "子树。",
+          marks: { current: x.id, path: path.slice() }
+        }));
+        x = goLeft ? x.left : x.right;
+      }
+      steps.push(snapshotStep(tree, {
+        code: "search", line: 6, title: "未找到 " + key,
+        explain: "走到 NIL，树中没有这个键。",
+        marks: { path: path.slice() }
+      }));
+      return { steps, tree, found: false, message: "没有找到键 " + key + "。" };
+    }
+
+    function insertFixup(tree, z, steps) {
+      while (z.parent.color === RED) {
+        const gp = z.parent.parent;
+        if (z.parent === gp.left) {
+          const y = gp.right;
+          steps.push(snapshotStep(tree, {
+            code: "insert", line: 4, title: "父结点为红，检查叔父",
+            explain: "新结点的父结点是红色，可能出现连续红结点，需要修复。",
+            marks: { current: z.id, parent: z.parent.id, uncle: y.nil ? null : y.id, grand: gp.id }
+          }));
+          if (y.color === RED) {
+            z.parent.color = BLACK;
+            y.color = BLACK;
+            gp.color = RED;
+            steps.push(snapshotStep(tree, {
+              code: "insert", line: 5, title: "情形：叔父为红，重新着色",
+              explain: "父与叔改为黑色，祖父改为红色，然后把 z 上移到祖父，继续向上检查。",
+              marks: { current: gp.id, parent: z.parent.id, uncle: y.id, grand: gp.id }
+            }));
+            z = gp;
+          } else {
+            if (z === z.parent.right) {
+              z = z.parent;
+              steps.push(snapshotStep(tree, {
+                code: "insert", line: 6, title: "内侧插入，先左旋父结点",
+                explain: "z 是右孩子、父是左孩子，先对父结点左旋，把内侧情形转成外侧。",
+                marks: { current: z.id, parent: z.parent.id, grand: z.parent.parent.id }
+              }));
+              leftRotate(tree, z);
+              steps.push(snapshotStep(tree, {
+                code: "insert", line: 6, title: "左旋完成",
+                explain: "内侧已转成外侧，准备对祖父右旋。",
+                marks: { current: z.id, parent: z.parent.id, grand: z.parent.parent.nil ? null : z.parent.parent.id }
+              }));
+            }
+            z.parent.color = BLACK;
+            z.parent.parent.color = RED;
+            steps.push(snapshotStep(tree, {
+              code: "insert", line: 7, title: "外侧情形：重新着色",
+              explain: "父结点改为黑色，祖父改为红色，接着对祖父右旋。",
+              marks: { current: z.id, parent: z.parent.id, grand: z.parent.parent.id }
+            }));
+            rightRotate(tree, z.parent.parent);
+            steps.push(snapshotStep(tree, {
+              code: "insert", line: 7, title: "右旋完成",
+              explain: "外侧插入修复完成，局部红黑性质恢复。",
+              marks: { current: z.parent.id }
+            }));
+          }
+        } else {
+          const y = gp.left;
+          steps.push(snapshotStep(tree, {
+            code: "insert", line: 4, title: "父结点为红，检查叔父",
+            explain: "对称情形：父结点是祖父的右孩子。",
+            marks: { current: z.id, parent: z.parent.id, uncle: y.nil ? null : y.id, grand: gp.id }
+          }));
+          if (y.color === RED) {
+            z.parent.color = BLACK;
+            y.color = BLACK;
+            gp.color = RED;
+            steps.push(snapshotStep(tree, {
+              code: "insert", line: 5, title: "情形：叔父为红，重新着色",
+              explain: "父与叔改为黑色，祖父改为红色，z 上移到祖父。",
+              marks: { current: gp.id, parent: z.parent.id, uncle: y.id, grand: gp.id }
+            }));
+            z = gp;
+          } else {
+            if (z === z.parent.left) {
+              z = z.parent;
+              steps.push(snapshotStep(tree, {
+                code: "insert", line: 6, title: "内侧插入，先右旋父结点",
+                explain: "对称的内侧情形，先对父结点右旋。",
+                marks: { current: z.id, parent: z.parent.id, grand: z.parent.parent.id }
+              }));
+              rightRotate(tree, z);
+              steps.push(snapshotStep(tree, {
+                code: "insert", line: 6, title: "右旋完成",
+                explain: "内侧已转成外侧，准备对祖父左旋。",
+                marks: { current: z.id, parent: z.parent.id, grand: z.parent.parent.nil ? null : z.parent.parent.id }
+              }));
+            }
+            z.parent.color = BLACK;
+            z.parent.parent.color = RED;
+            steps.push(snapshotStep(tree, {
+              code: "insert", line: 7, title: "外侧情形：重新着色",
+              explain: "父结点改为黑色，祖父改为红色，接着对祖父左旋。",
+              marks: { current: z.id, parent: z.parent.id, grand: z.parent.parent.id }
+            }));
+            leftRotate(tree, z.parent.parent);
+            steps.push(snapshotStep(tree, {
+              code: "insert", line: 7, title: "左旋完成",
+              explain: "外侧插入修复完成。",
+              marks: { current: z.parent.id }
+            }));
+          }
+        }
+      }
+      tree.root.color = BLACK;
+      steps.push(snapshotStep(tree, {
+        code: "insert", line: 8, title: "根结点着黑",
+        explain: "无论中间怎样改色，最后都把根强制为黑色。",
+        marks: { current: tree.root.nil ? null : tree.root.id }
+      }));
+    }
+
+    function buildInsertSteps(base, key) {
+      if (findNode(base, key) !== base.nil) {
+        return { steps: [], tree: base, ok: false, message: "键 " + key + " 已存在，红黑树不插入重复键。" };
+      }
+      const tree = cloneTree(base);
+      const steps = [];
+      const z = makeNode(tree, key);
+      steps.push(snapshotStep(tree, {
+        code: "insert", line: 1, title: "准备插入 " + key,
+        explain: "按 BST 规则从根向下寻找空位。"
+      }));
+
+      let y = tree.nil;
+      let x = tree.root;
+      const path = [];
+      while (x !== tree.nil) {
+        path.push(x.id);
+        steps.push(snapshotStep(tree, {
+          code: "insert", line: 1, title: "比较 " + key + " 与 " + x.key,
+          explain: key < x.key ? "新键更小，走向左子树。" : "新键更大，走向右子树。",
+          marks: { current: x.id, path: path.slice() }
+        }));
+        y = x;
+        x = key < x.key ? x.left : x.right;
+      }
+      z.parent = y;
+      if (y === tree.nil) tree.root = z;
+      else if (z.key < y.key) y.left = z;
+      else y.right = z;
+      z.left = tree.nil;
+      z.right = tree.nil;
+      z.color = RED;
+      steps.push(snapshotStep(tree, {
+        code: "insert", line: 2, title: "接入红色新结点 " + key,
+        explain: "新结点先着红色，尽量不破坏黑高；若父结点也是红色，再进入修复。",
+        marks: { current: z.id, parent: y.nil ? null : y.id, path: path.slice() }
+      }));
+      insertFixup(tree, z, steps);
+      const check = checkProps(tree);
+      steps.push(snapshotStep(tree, {
+        code: "insert", line: 8, title: "插入完成",
+        explain: check.ok ? "五条性质全部成立。" : ("性质检查失败：" + check.issues.join("；")),
+        marks: { current: z.id }
+      }));
+      return { steps, tree, ok: true, message: "已插入 " + key + "。可用下一步回放修复过程。" };
+    }
+
+    function deleteFixup(tree, x, steps) {
+      while (x !== tree.root && x.color === BLACK) {
+        if (x === x.parent.left) {
+          let w = x.parent.right;
+          steps.push(snapshotStep(tree, {
+            code: "delete", line: 5, title: "修复黑高：查看兄弟结点",
+            explain: "被删位置留下额外黑色，需要根据兄弟及其孩子的颜色处理。",
+            marks: { current: x.nil ? null : x.id, parent: x.parent.id, sibling: w.nil ? null : w.id }
+          }));
+          if (w.color === RED) {
+            w.color = BLACK;
+            x.parent.color = RED;
+            steps.push(snapshotStep(tree, {
+              code: "delete", line: 5, title: "情形 1：兄弟为红",
+              explain: "兄弟改为黑色，父结点改为红色，再对父结点左旋，转化成兄弟为黑的情形。",
+              marks: { current: x.nil ? null : x.id, parent: x.parent.id, sibling: w.id }
+            }));
+            leftRotate(tree, x.parent);
+            w = x.parent.right;
+            steps.push(snapshotStep(tree, {
+              code: "delete", line: 5, title: "情形 1：左旋完成",
+              explain: "现在兄弟为黑，继续判断侄结点颜色。",
+              marks: { current: x.nil ? null : x.id, parent: x.parent.id, sibling: w.nil ? null : w.id }
+            }));
+          }
+          if (w.left.color === BLACK && w.right.color === BLACK) {
+            w.color = RED;
+            steps.push(snapshotStep(tree, {
+              code: "delete", line: 6, title: "情形 2：两侄均黑",
+              explain: "把兄弟改为红色，把额外黑色上交给父结点。",
+              marks: { current: x.nil ? null : x.id, parent: x.parent.id, sibling: w.id }
+            }));
+            x = x.parent;
+          } else {
+            if (w.right.color === BLACK) {
+              w.left.color = BLACK;
+              w.color = RED;
+              steps.push(snapshotStep(tree, {
+                code: "delete", line: 7, title: "情形 3：内侧侄红、外侧侄黑",
+                explain: "先调整兄弟与内侧侄的颜色，再对兄弟右旋，转成情形 4。",
+                marks: { current: x.nil ? null : x.id, sibling: w.id }
+              }));
+              rightRotate(tree, w);
+              w = x.parent.right;
+              steps.push(snapshotStep(tree, {
+                code: "delete", line: 7, title: "情形 3：右旋完成",
+                explain: "外侧侄现在为红，进入情形 4。",
+                marks: { current: x.nil ? null : x.id, sibling: w.id }
+              }));
+            }
+            w.color = x.parent.color;
+            x.parent.color = BLACK;
+            w.right.color = BLACK;
+            steps.push(snapshotStep(tree, {
+              code: "delete", line: 8, title: "情形 4：外侧侄为红",
+              explain: "兄弟继承父结点颜色，父与外侧侄改为黑色，然后对父结点左旋。",
+              marks: { current: x.nil ? null : x.id, parent: x.parent.id, sibling: w.id }
+            }));
+            leftRotate(tree, x.parent);
+            steps.push(snapshotStep(tree, {
+              code: "delete", line: 8, title: "情形 4：左旋完成",
+              explain: "额外黑色被吸收，修复结束。",
+              marks: { current: tree.root.nil ? null : tree.root.id }
+            }));
+            x = tree.root;
+          }
+        } else {
+          let w = x.parent.left;
+          steps.push(snapshotStep(tree, {
+            code: "delete", line: 5, title: "修复黑高：查看兄弟结点",
+            explain: "对称情形：x 是右孩子。",
+            marks: { current: x.nil ? null : x.id, parent: x.parent.id, sibling: w.nil ? null : w.id }
+          }));
+          if (w.color === RED) {
+            w.color = BLACK;
+            x.parent.color = RED;
+            steps.push(snapshotStep(tree, {
+              code: "delete", line: 5, title: "情形 1：兄弟为红",
+              explain: "兄弟改黑、父改红，再对父结点右旋。",
+              marks: { current: x.nil ? null : x.id, parent: x.parent.id, sibling: w.id }
+            }));
+            rightRotate(tree, x.parent);
+            w = x.parent.left;
+            steps.push(snapshotStep(tree, {
+              code: "delete", line: 5, title: "情形 1：右旋完成",
+              explain: "现在兄弟为黑，继续判断侄结点颜色。",
+              marks: { current: x.nil ? null : x.id, parent: x.parent.id, sibling: w.nil ? null : w.id }
+            }));
+          }
+          if (w.right.color === BLACK && w.left.color === BLACK) {
+            w.color = RED;
+            steps.push(snapshotStep(tree, {
+              code: "delete", line: 6, title: "情形 2：两侄均黑",
+              explain: "兄弟改为红色，额外黑色上移到父结点。",
+              marks: { current: x.nil ? null : x.id, parent: x.parent.id, sibling: w.id }
+            }));
+            x = x.parent;
+          } else {
+            if (w.left.color === BLACK) {
+              w.right.color = BLACK;
+              w.color = RED;
+              steps.push(snapshotStep(tree, {
+                code: "delete", line: 7, title: "情形 3：内侧侄红、外侧侄黑",
+                explain: "先对兄弟左旋，转成外侧侄为红。",
+                marks: { current: x.nil ? null : x.id, sibling: w.id }
+              }));
+              leftRotate(tree, w);
+              w = x.parent.left;
+              steps.push(snapshotStep(tree, {
+                code: "delete", line: 7, title: "情形 3：左旋完成",
+                explain: "进入情形 4。",
+                marks: { current: x.nil ? null : x.id, sibling: w.id }
+              }));
+            }
+            w.color = x.parent.color;
+            x.parent.color = BLACK;
+            w.left.color = BLACK;
+            steps.push(snapshotStep(tree, {
+              code: "delete", line: 8, title: "情形 4：外侧侄为红",
+              explain: "重新着色后对父结点右旋，吸收额外黑色。",
+              marks: { current: x.nil ? null : x.id, parent: x.parent.id, sibling: w.id }
+            }));
+            rightRotate(tree, x.parent);
+            steps.push(snapshotStep(tree, {
+              code: "delete", line: 8, title: "情形 4：右旋完成",
+              explain: "修复结束。",
+              marks: { current: tree.root.nil ? null : tree.root.id }
+            }));
+            x = tree.root;
+          }
+        }
+      }
+      x.color = BLACK;
+      steps.push(snapshotStep(tree, {
+        code: "delete", line: 9, title: "把 x 着为黑色",
+        explain: "循环结束时把当前结点（或根）置黑，去掉多余红色或额外标记。",
+        marks: { current: x.nil ? null : x.id }
+      }));
+    }
+
+    function buildDeleteSteps(base, key) {
+      if (base.root === base.nil) {
+        return { steps: [], tree: base, ok: false, message: "空树，无法删除。" };
+      }
+      const probe = findNode(base, key);
+      if (probe === base.nil) {
+        return { steps: [], tree: base, ok: false, message: "键 " + key + " 不存在，无法删除。" };
+      }
+      const tree = cloneTree(base);
+      const steps = [];
+      let z = tree.root;
+      const path = [];
+      steps.push(snapshotStep(tree, {
+        code: "delete", line: 1, title: "准备删除 " + key,
+        explain: "先按 BST 规则定位待删结点。"
+      }));
+      while (z !== tree.nil && z.key !== key) {
+        path.push(z.id);
+        steps.push(snapshotStep(tree, {
+          code: "delete", line: 1, title: "比较 " + key + " 与 " + z.key,
+          explain: key < z.key ? "向左继续找。" : "向右继续找。",
+          marks: { current: z.id, path: path.slice() }
+        }));
+        z = key < z.key ? z.left : z.right;
+      }
+      path.push(z.id);
+      steps.push(snapshotStep(tree, {
+        code: "delete", line: 1, title: "定位到 " + key,
+        explain: "找到待删结点，开始按孩子个数处理。",
+        marks: { current: z.id, path: path.slice() }
+      }));
+
+      let y = z;
+      let yOrig = y.color;
+      let x;
+      if (z.left === tree.nil) {
+        x = z.right;
+        steps.push(snapshotStep(tree, {
+          code: "delete", line: 3, title: "左孩子为空，右孩子接替",
+          explain: "用 z 的右孩子（可能是 NIL）直接替换 z。",
+          marks: { current: z.id }
+        }));
+        transplant(tree, z, z.right);
+      } else if (z.right === tree.nil) {
+        x = z.left;
+        steps.push(snapshotStep(tree, {
+          code: "delete", line: 3, title: "右孩子为空，左孩子接替",
+          explain: "用 z 的左孩子替换 z。",
+          marks: { current: z.id }
+        }));
+        transplant(tree, z, z.left);
+      } else {
+        y = treeMinimum(tree, z.right);
+        yOrig = y.color;
+        x = y.right;
+        steps.push(snapshotStep(tree, {
+          code: "delete", line: 2, title: "有两个孩子，改删后继 " + y.key,
+          explain: "后继是右子树中最左结点。先把后继的键写到 z 上，再删除后继结点。",
+          marks: { current: z.id, successor: y.id }
+        }));
+        z.key = y.key;
+        steps.push(snapshotStep(tree, {
+          code: "delete", line: 2, title: "键值替换为 " + y.key,
+          explain: "原位置保留，真正摘掉的是后继结点。",
+          marks: { current: z.id, successor: y.id }
+        }));
+        if (y.parent === z) {
+          x.parent = y;
+        } else {
+          transplant(tree, y, y.right);
+          y.right = z.right;
+          y.right.parent = y;
+        }
+        transplant(tree, z, y);
+        y.left = z.left;
+        y.left.parent = y;
+        y.color = z.color;
+        steps.push(snapshotStep(tree, {
+          code: "delete", line: 3, title: "后继结点接到原位置",
+          explain: "后继继承原结点的左右孩子与颜色。若后继原为黑色，需要修复黑高。",
+          marks: { current: y.id }
+        }));
+      }
+
+      steps.push(snapshotStep(tree, {
+        code: "delete", line: 4, title: yOrig === BLACK ? "被摘结点为黑，开始修复" : "被摘结点为红，无需修复黑高",
+        explain: yOrig === BLACK ? "删除黑结点会让某条路径黑高减少，进入 DELETE-FIXUP。" : "删除红结点不改变黑高。",
+        marks: { current: x.nil ? null : x.id }
+      }));
+
+      if (yOrig === BLACK) deleteFixup(tree, x, steps);
+
+      const check = checkProps(tree);
+      steps.push(snapshotStep(tree, {
+        code: "delete", line: 9, title: "删除完成",
+        explain: check.ok ? "五条性质全部成立。" : ("性质检查失败：" + check.issues.join("；")),
+        marks: {}
+      }));
+      return { steps, tree, ok: true, message: "已删除 " + key + "。可用下一步回放修复过程。" };
+    }
+
+    const PRESET = [
+      { op: "insert", key: 7 },
+      { op: "insert", key: 3 },
+      { op: "insert", key: 18 },
+      { op: "insert", key: 10 },
+      { op: "insert", key: 22 },
+      { op: "insert", key: 8 },
+      { op: "insert", key: 11 },
+      { op: "insert", key: 26 },
+      { op: "insert", key: 2 },
+      { op: "insert", key: 6 },
+      { op: "insert", key: 13 },
+      { op: "delete", key: 18 },
+      { op: "delete", key: 11 },
+      { op: "delete", key: 3 }
+    ];
+
+    const state = {
+      tree: createTree(),
+      committed: createTree(),
+      steps: [],
+      stepIndex: 0,
+      playing: false,
+      timer: null,
+      opLabel: "—",
+      pendingCommit: null
+    };
+
+    function setMsg(text, kind) {
+      const el = document.getElementById("msg");
+      el.textContent = text;
+      el.className = "msg" + (kind ? " " + kind : "");
+    }
+
+    function currentSnap() {
+      if (state.steps.length) return state.steps[state.stepIndex].snap;
+      return serialize(state.tree);
+    }
+
+    function currentCheck() {
+      if (state.steps.length) return state.steps[state.stepIndex].check;
+      return checkProps(state.tree);
+    }
+
+    function layoutSnap(snap) {
+      const nodes = [];
+      let order = 0;
+      function walk(n, depth) {
+        if (!n) {
+          const x = order++;
+          nodes.push({ id: "nil-" + x + "-" + depth, nil: true, x, depth, color: BLACK, key: null });
+          return x;
+        }
+        const lx = walk(n.left, depth + 1);
+        const x = order++;
+        nodes.push({ id: n.id, nil: false, x, depth, color: n.color, key: n.key, left: n.left, right: n.right });
+        const rx = walk(n.right, depth + 1);
+        n._x = x;
+        n._depth = depth;
+        n._lx = lx;
+        n._rx = rx;
+        return x;
+      }
+      if (snap) walk(snap, 0);
+      const maxX = Math.max(1, order - 1);
+      const maxD = nodes.reduce((m, n) => Math.max(m, n.depth), 0);
+      return { nodes, maxX, maxD, snap };
+    }
+
+    function findLaid(layout, id) {
+      return layout.nodes.find((n) => n.id === id);
+    }
+
+    function renderTree() {
+      const svg = document.getElementById("tree");
+      const snap = currentSnap();
+      const layout = layoutSnap(snap);
+      const step = state.steps[state.stepIndex] || { marks: {} };
+      const marks = step.marks || {};
+      const padX = 36;
+      const padY = 28;
+      const gapX = 46;
+      const gapY = 70;
+      const width = Math.max(720, padX * 2 + layout.maxX * gapX);
+      const height = Math.max(360, padY * 2 + layout.maxD * gapY + 20);
+      svg.setAttribute("width", String(width));
+      svg.setAttribute("height", String(height));
+      svg.innerHTML = "";
+
+      const ns = "http://www.w3.org/2000/svg";
+      function el(name, attrs) {
+        const node = document.createElementNS(ns, name);
+        Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v));
+        return node;
+      }
+      function pos(n) {
+        return { x: padX + n.x * gapX, y: padY + n.depth * gapY };
+      }
+
+      const byKeyPos = new Map();
+      layout.nodes.forEach((n) => byKeyPos.set(n.nil ? n.id : n.id, n));
+
+      function childNilId(parentLaid, side, depth) {
+        return layout.nodes.find((n) => n.nil && n.depth === depth && ((side === "l" && n.x < parentLaid.x) || (side === "r" && n.x > parentLaid.x)) && Math.abs(n.x - parentLaid.x) <= 2);
+      }
+
+      function drawEdge(a, b, hot) {
+        if (!a || !b) return;
+        const p1 = pos(a);
+        const p2 = pos(b);
+        svg.appendChild(el("line", {
+          x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y,
+          stroke: hot ? "#fbbf24" : "#3a4660",
+          "stroke-width": hot ? 2.4 : 1.4
+        }));
+      }
+
+      function walkDraw(n, laidParent) {
+        if (!n) return;
+        const laid = layout.nodes.find((x) => !x.nil && x.id === n.id);
+        if (laidParent && laid) {
+          const hot = marks.current === n.id || marks.parent === n.id || marks.sibling === n.id;
+          drawEdge(laidParent, laid, hot);
+        }
+        if (n.left) walkDraw(n.left, laid);
+        else if (laid) {
+          const nil = layout.nodes.find((x) => x.nil && x.depth === laid.depth + 1 && x.x < laid.x && (!n.left));
+          const leftNil = layout.nodes.filter((x) => x.nil && x.depth === laid.depth + 1 && x.x < laid.x).pop();
+          if (leftNil) drawEdge(laid, leftNil, false);
+        }
+        if (n.right) walkDraw(n.right, laid);
+        else if (laid) {
+          const rightNil = layout.nodes.find((x) => x.nil && x.depth === laid.depth + 1 && x.x > laid.x);
+          if (rightNil) drawEdge(laid, rightNil, false);
+        }
+      }
+      if (snap) walkDraw(snap, null);
+      else {
+        const nil = layout.nodes[0];
+      }
+
+      layout.nodes.forEach((n) => {
+        const p = pos(n);
+        if (n.nil) {
+          svg.appendChild(el("rect", {
+            x: p.x - 6, y: p.y - 6, width: 12, height: 12, rx: 2,
+            fill: "#11151f", stroke: "#4b5568"
+          }));
+          return;
+        }
+        const path = (marks.path || []).includes(n.id);
+        const current = marks.current === n.id || marks.found === n.id;
+        const uncle = marks.uncle === n.id;
+        const sibling = marks.sibling === n.id;
+        const successor = marks.successor === n.id;
+        let stroke = "#0b0d14";
+        let sw = 2;
+        if (path) { stroke = "#06b6d4"; sw = 3; }
+        if (uncle || sibling || successor) { stroke = "#fbbf24"; sw = 3; }
+        if (current) { stroke = "#eef1f8"; sw = 3.4; }
+        svg.appendChild(el("circle", {
+          cx: p.x, cy: p.y, r: 16,
+          fill: n.color === RED ? "#e11d48" : "#1f2937",
+          stroke, "stroke-width": sw
+        }));
+        const text = el("text", {
+          x: p.x, y: p.y + 4,
+          fill: "#f8fafc",
+          "text-anchor": "middle",
+          "font-size": "12",
+          "font-family": "ui-sans-serif, system-ui, sans-serif"
+        });
+        text.textContent = String(n.key);
+        svg.appendChild(text);
+      });
+    }
+
+    function renderCode(step) {
+      const key = (step && step.code) || "idle";
+      const lines = CODE[key] || CODE.idle;
+      const line = step ? step.line : 0;
+      document.getElementById("code").innerHTML = lines.map((txt, i) => {
+        const body = '<span class="ln">' + i + "</span>" + txt.replace(/</g, "&lt;");
+        return i === line ? '<span class="hl">' + body + "</span>" : body;
+      }).join("\n");
+    }
+
+    function renderProps(check) {
+      const rows = [
+        ["根结点为黑", check.rootBlack],
+        ["红结点的孩子为黑", check.redOk],
+        ["黑高一致", check.bhOk],
+        ["BST 有序", check.bstOk],
+        ["NIL 为黑", check.nilBlack]
+      ];
+      document.getElementById("props").innerHTML = rows.map(([name, ok]) => {
+        return '<div class="prop"><span>' + name + '</span><b class="' + (ok ? "ok" : "bad") + '">' + (ok ? "通过" : "失败") + "</b></div>";
+      }).join("");
+    }
+
+    function renderSteps() {
+      const box = document.getElementById("step-list");
+      if (!state.steps.length) {
+        box.innerHTML = '<div class="hint">还没有步骤。执行插入、删除、查找或载入示例序列。</div>';
+        return;
+      }
+      box.innerHTML = state.steps.map((s, i) => {
+        return '<button type="button" class="step-item' + (i === state.stepIndex ? " active" : "") + '" data-idx="' + i + '"><span class="idx">' + (i + 1) + "</span>" + s.title + "</button>";
+      }).join("");
+      const active = box.querySelector(".step-item.active");
+      if (active) active.scrollIntoView({ block: "nearest" });
+    }
+
+    function render() {
+      const step = state.steps[state.stepIndex];
+      document.getElementById("step-title").textContent = step ? step.title : "就绪";
+      document.getElementById("step-explain").textContent = step ? step.explain : "当前没有正在回放的操作。插入或删除会先生成完整步骤，再用上一步 / 下一步单步查看。";
+      document.getElementById("stat-step").textContent = state.steps.length ? ((state.stepIndex + 1) + " / " + state.steps.length) : "0 / 0";
+      const snap = currentSnap();
+      document.getElementById("stat-n").textContent = String(countNodes(snap));
+      const check = currentCheck();
+      document.getElementById("stat-bh").textContent = String(check.blackHeight);
+      document.getElementById("stat-op").textContent = state.opLabel;
+      document.getElementById("btn-prev").disabled = !state.steps.length || state.stepIndex <= 0;
+      document.getElementById("btn-next").disabled = !state.steps.length || state.stepIndex >= state.steps.length - 1;
+      renderSteps();
+      renderCode(step);
+      renderProps(check);
+      renderTree();
+      if (state.steps.length && state.stepIndex === state.steps.length - 1 && state.pendingCommit) {
+        state.tree = state.pendingCommit;
+        state.committed = cloneTree(state.tree);
+        state.pendingCommit = null;
+      }
+    }
+
+    function stopPlay() {
+      state.playing = false;
+      if (state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
+      }
+      document.getElementById("btn-play").textContent = "自动播放";
+    }
+
+    function startPlayback(result, opLabel, commit) {
+      stopPlay();
+      state.steps = result.steps;
+      state.stepIndex = 0;
+      state.opLabel = opLabel;
+      state.pendingCommit = commit ? result.tree : null;
+      if (!commit) {
+        state.tree = cloneTree(state.committed);
+      }
+      render();
+    }
+
+    function readKey() {
+      const raw = document.getElementById("input-key").value;
+      const key = Number(raw);
+      if (!Number.isInteger(key)) {
+        setMsg("请输入整数键。", "warn");
+        return null;
+      }
+      return key;
+    }
+
+    function ensureIdleOrFinish() {
+      if (state.pendingCommit) {
+        state.tree = state.pendingCommit;
+        state.committed = cloneTree(state.tree);
+        state.pendingCommit = null;
+      } else if (state.steps.length && state.opLabel.indexOf("查找") === 0) {
+        state.tree = cloneTree(state.committed);
+      }
+    }
+
+    document.getElementById("btn-insert").addEventListener("click", () => {
+      const key = readKey();
+      if (key === null) return;
+      ensureIdleOrFinish();
+      const result = buildInsertSteps(state.committed, key);
+      if (!result.ok) {
+        setMsg(result.message, "warn");
+        return;
+      }
+      setMsg(result.message, "ok");
+      startPlayback(result, "插入 " + key, true);
+    });
+
+    document.getElementById("btn-delete").addEventListener("click", () => {
+      const key = readKey();
+      if (key === null) return;
+      ensureIdleOrFinish();
+      const result = buildDeleteSteps(state.committed, key);
+      if (!result.ok) {
+        setMsg(result.message, "warn");
+        return;
+      }
+      setMsg(result.message, "ok");
+      startPlayback(result, "删除 " + key, true);
+    });
+
+    document.getElementById("btn-search").addEventListener("click", () => {
+      const key = readKey();
+      if (key === null) return;
+      ensureIdleOrFinish();
+      const result = buildSearchSteps(state.committed, key);
+      setMsg(result.message, result.found ? "ok" : "warn");
+      startPlayback(result, "查找 " + key, false);
+    });
+
+    document.getElementById("btn-prev").addEventListener("click", () => {
+      stopPlay();
+      if (state.stepIndex > 0) {
+        if (state.stepIndex === state.steps.length - 1 && !state.pendingCommit && state.opLabel.indexOf("查找") !== 0) {
+          state.pendingCommit = cloneTree(state.committed);
+        }
+        state.stepIndex -= 1;
+        render();
+      }
+    });
+
+    document.getElementById("btn-next").addEventListener("click", () => {
+      if (state.stepIndex < state.steps.length - 1) {
+        state.stepIndex += 1;
+        render();
+      } else stopPlay();
+    });
+
+    document.getElementById("btn-play").addEventListener("click", () => {
+      if (!state.steps.length) return;
+      if (state.playing) { stopPlay(); return; }
+      state.playing = true;
+      document.getElementById("btn-play").textContent = "暂停";
+      state.timer = setInterval(() => {
+        if (state.stepIndex >= state.steps.length - 1) {
+          stopPlay();
+          return;
+        }
+        state.stepIndex += 1;
+        render();
+      }, 700);
+    });
+
+    document.getElementById("btn-reset").addEventListener("click", () => {
+      stopPlay();
+      state.pendingCommit = null;
+      state.tree = cloneTree(state.committed);
+      state.steps = [];
+      state.stepIndex = 0;
+      state.opLabel = "—";
+      setMsg("已取消当前回放，树回到本次操作开始前的状态。", "ok");
+      render();
+    });
+
+    document.getElementById("btn-clear").addEventListener("click", () => {
+      stopPlay();
+      state.tree = createTree();
+      state.committed = createTree();
+      state.pendingCommit = null;
+      state.steps = [];
+      state.stepIndex = 0;
+      state.opLabel = "—";
+      setMsg("树已清空。", "ok");
+      render();
+    });
+
+    document.getElementById("btn-preset").addEventListener("click", () => {
+      stopPlay();
+      let tree = createTree();
+      const steps = [];
+      for (const item of PRESET) {
+        const built = item.op === "insert" ? buildInsertSteps(tree, item.key) : buildDeleteSteps(tree, item.key);
+        if (!built.ok) continue;
+        built.steps.forEach((s) => {
+          steps.push(Object.assign({}, s, { title: (item.op === "insert" ? "插入 " : "删除 ") + item.key + " · " + s.title }));
+        });
+        tree = built.tree;
+      }
+      state.committed = createTree();
+      state.tree = createTree();
+      state.pendingCommit = tree;
+      state.steps = steps;
+      state.stepIndex = 0;
+      state.opLabel = "示例序列";
+      setMsg("已载入示例序列，共 " + steps.length + " 步。播放到最后会把最终树提交为当前树。", "ok");
+      render();
+    });
+
+    document.getElementById("step-list").addEventListener("click", (e) => {
+      const btn = e.target.closest(".step-item");
+      if (!btn) return;
+      stopPlay();
+      const idx = Number(btn.dataset.idx);
+      if (idx < state.steps.length - 1 && state.stepIndex === state.steps.length - 1 && !state.pendingCommit && state.opLabel.indexOf("查找") !== 0 && state.opLabel !== "示例序列") {
+        state.pendingCommit = cloneTree(state.committed);
+      }
+      if (state.opLabel === "示例序列" && idx < state.steps.length - 1 && !state.pendingCommit) {
+        // keep committed as final only after last step; if user rewinds after commit, restore pending from last snap is hard.
+      }
+      state.stepIndex = idx;
+      render();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+      if (e.key === "ArrowRight") document.getElementById("btn-next").click();
+      if (e.key === "ArrowLeft") document.getElementById("btn-prev").click();
+      if (e.key === " ") {
+        e.preventDefault();
+        document.getElementById("btn-play").click();
+      }
+    });
+
+    document.getElementById("input-key").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.getElementById("btn-insert").click();
+    });
+
+    render();
+
+    window.__rbtree = {
+      state,
+      createTree,
+      cloneTree,
+      buildInsertSteps,
+      buildDeleteSteps,
+      buildSearchSteps,
+      checkProps,
+      findNode,
+      serialize,
+      PRESET
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,938 @@
++++
+title = "积分与微分"
+date = 2026-12-25
+description = "用切线、割线逼近和黎曼和，把导数与定积分画成可拖动、可对照的互动图。"
++++
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>积分与微分 · 互动页</title>
+  <meta name="description" content="用切线、割线逼近和黎曼和，把导数与定积分画成可拖动、可对照的互动图。">
+  <style>
+    :root {
+      --bg: #0b0d14;
+      --panel: #141824;
+      --panel-2: #1b2130;
+      --line: #2a3348;
+      --text: #eef1f8;
+      --muted: #9aa3b8;
+      --brand: #5b6cff;
+      --brand-2: #06b6d4;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --danger: #fb7185;
+      --radius: 12px;
+      --shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(1200px 500px at 10% -10%, rgba(91, 108, 255, 0.18), transparent 55%),
+        radial-gradient(900px 400px at 100% 0%, rgba(6, 182, 212, 0.12), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+
+    a { color: var(--brand-2); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .wrap {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+    }
+
+    header.app-header {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: flex-end;
+      margin-bottom: 16px;
+    }
+
+    .eyebrow {
+      color: var(--muted);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 4px 0 6px;
+      font-size: clamp(26px, 4vw, 38px);
+      letter-spacing: -0.03em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      max-width: 52rem;
+      line-height: 1.6;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 14px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      gap: 16px;
+    }
+
+    .stage, .panel {
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .stage, .panel { padding: 14px; }
+
+    .toolbar, .stats, .row, .btn-row, .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .toolbar { margin-bottom: 12px; }
+
+    button, select, input[type="number"] {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+    }
+
+    button:hover { border-color: var(--brand); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.primary {
+      background: linear-gradient(135deg, var(--brand), #4452ff);
+      border-color: transparent;
+      font-weight: 650;
+    }
+
+    button.ghost { background: transparent; }
+
+    button.active-tab {
+      border-color: var(--brand);
+      background: color-mix(in srgb, var(--brand) 22%, var(--panel-2));
+    }
+
+    .panel h2, .stage h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .field label {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .field input[type="range"] { width: 100%; }
+
+    .hint, .help, .note, .explain {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .help { margin-top: 14px; }
+
+    .note, .explain {
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel-2);
+      font-size: 13px;
+    }
+
+    .explain { color: var(--text); }
+
+    .formula {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      color: var(--brand-2);
+      margin: 0 0 12px;
+      line-height: 1.6;
+    }
+
+    .canvas-shell {
+      overflow: hidden;
+      border-radius: 10px;
+      background: #080a10;
+      border: 1px solid #1c2436;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    .stats {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .stats strong {
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .swatch {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 99px;
+      margin-right: 6px;
+      vertical-align: -1px;
+    }
+
+    kbd {
+      display: inline-block;
+      padding: 0 5px;
+      border: 1px solid var(--line);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: var(--panel-2);
+      font-size: 11px;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 960px) {
+      header.app-header, .layout { display: block; }
+      .nav-links { margin-top: 12px; }
+      .panel { margin-top: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="app-header">
+      <div>
+        <div class="eyebrow">互动页 / Calculus</div>
+        <h1>积分与微分</h1>
+        <p class="subtitle">导数是曲线在一点的瞬时变化率，定积分是区间上的累积量。拖动切点、缩小割线步长、加密黎曼分割，可以看到这两个概念如何互相还原。</p>
+      </div>
+      <nav class="nav-links">
+        <a href="/pages/">全部互动页</a>
+        <a href="/">返回首页</a>
+      </nav>
+    </header>
+
+    <p class="note">函数集合固定为教学用初等函数。<code>1/x</code> 只画在避开 0 的正半轴，避免奇点把坐标轴拉爆。精确积分用各函数的原函数计算，黎曼和用来对照逼近过程。</p>
+
+    <div class="toolbar tabs">
+      <button class="active-tab" id="tab-diff" type="button">微分：切线与割线</button>
+      <button id="tab-int" type="button">积分：黎曼和</button>
+      <button id="tab-ftc" type="button">对照：微积分基本定理</button>
+    </div>
+
+    <div class="layout">
+      <section class="stage">
+        <h2 id="mode-title">导数：切线斜率</h2>
+        <p class="explain" id="mode-explain"></p>
+        <p class="formula" id="mode-formula"></p>
+        <div class="canvas-shell">
+          <canvas id="plot" width="920" height="520" aria-label="函数图像"></canvas>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="stats">
+          <span>函数 <strong id="stat-fn">x²</strong></span>
+          <span>x <strong id="stat-x">1.00</strong></span>
+          <span>f(x) <strong id="stat-fx">1.00</strong></span>
+          <span id="stat-extra-wrap">f'(x) <strong id="stat-extra">2.00</strong></span>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <h2>参数</h2>
+        <div class="field">
+          <label for="sel-fn">函数 f(x)</label>
+          <select id="sel-fn">
+            <option value="sq">x²</option>
+            <option value="sin">sin x</option>
+            <option value="exp">eˣ</option>
+            <option value="recip">1/x（x &gt; 0）</option>
+          </select>
+        </div>
+
+        <div id="panel-diff">
+          <div class="field">
+            <label for="rng-x">切点 x = <span id="lbl-x">1.00</span></label>
+            <input id="rng-x" type="range" min="0" max="1000" value="500">
+          </div>
+          <div class="field">
+            <label for="rng-h">割线步长 h = <span id="lbl-h">0.80</span></label>
+            <input id="rng-h" type="range" min="1" max="100" value="54">
+          </div>
+          <div class="btn-row">
+            <button class="primary" id="btn-h-play" type="button">让 h → 0</button>
+            <button id="btn-h-reset" type="button">重置 h</button>
+          </div>
+          <div class="field" style="margin-top:12px">
+            <label><input id="chk-df" type="checkbox" checked> 叠加导函数曲线 f'(x)</label>
+          </div>
+        </div>
+
+        <div id="panel-int" class="hidden">
+          <div class="field">
+            <label for="rng-a">下限 a = <span id="lbl-a">-1.00</span></label>
+            <input id="rng-a" type="range" min="0" max="1000" value="280">
+          </div>
+          <div class="field">
+            <label for="rng-b">上限 b = <span id="lbl-b">2.00</span></label>
+            <input id="rng-b" type="range" min="0" max="1000" value="780">
+          </div>
+          <div class="field">
+            <label for="rng-n">分割数 n = <span id="lbl-n">8</span></label>
+            <input id="rng-n" type="range" min="1" max="80" value="8">
+          </div>
+          <div class="field">
+            <label for="sel-riemann">黎曼和取法</label>
+            <select id="sel-riemann">
+              <option value="left">左端点</option>
+              <option value="right">右端点</option>
+              <option value="mid" selected>中点</option>
+              <option value="trap">梯形</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="panel-ftc" class="hidden">
+          <div class="field">
+            <label for="rng-x2">观察点 x = <span id="lbl-x2">1.00</span></label>
+            <input id="rng-x2" type="range" min="0" max="1000" value="500">
+          </div>
+          <p class="hint">青色曲线是从定义域左端积到 x 的累积函数 F(x)。它在 x 处的切线斜率应当等于 f(x)。再对 F 求导，会回到原来的 f，常数项在求导时消失。</p>
+        </div>
+
+        <div class="help">
+          在图上拖动可改切点或观察点。快捷键：<kbd>←</kbd> <kbd>→</kbd> 微调当前 x；积分模式下同样微调分割数 n 请用滑条。<br>
+          微分看局部斜率，积分看面积累积，二者由微积分基本定理连在一起。
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const FUNCS = {
+      sq: {
+        label: "x²",
+        f: (x) => x * x,
+        df: (x) => 2 * x,
+        F: (x) => (x * x * x) / 3,
+        xmin: -3, xmax: 3, ymin: -1.2, ymax: 9.4,
+        safe: () => true
+      },
+      sin: {
+        label: "sin x",
+        f: Math.sin,
+        df: Math.cos,
+        F: (x) => -Math.cos(x),
+        xmin: -6.4, xmax: 6.4, ymin: -1.6, ymax: 1.6,
+        safe: () => true
+      },
+      exp: {
+        label: "eˣ",
+        f: Math.exp,
+        df: Math.exp,
+        F: Math.exp,
+        xmin: -2, xmax: 2.1, ymin: -0.4, ymax: 8.4,
+        safe: () => true
+      },
+      recip: {
+        label: "1/x",
+        f: (x) => 1 / x,
+        df: (x) => -1 / (x * x),
+        F: (x) => Math.log(x),
+        xmin: 0.28, xmax: 4.2, ymin: -0.4, ymax: 4.2,
+        safe: (x) => x > 0.18
+      }
+    };
+
+    const canvas = document.getElementById("plot");
+    const ctx = canvas.getContext("2d");
+    const state = {
+      fn: "sq",
+      mode: "diff",
+      x: 1,
+      h: 0.8,
+      a: -1,
+      b: 2,
+      n: 8,
+      method: "mid",
+      showDf: true,
+      playingH: false,
+      hTimer: null,
+      dragging: false
+    };
+
+    function spec() { return FUNCS[state.fn]; }
+
+    function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+    function fmt(v, d = 3) {
+      if (!Number.isFinite(v)) return "—";
+      return v.toFixed(d);
+    }
+
+    function xFromSlider(el) {
+      const s = spec();
+      const t = Number(el.value) / 1000;
+      return s.xmin + t * (s.xmax - s.xmin);
+    }
+
+    function sliderFromX(x) {
+      const s = spec();
+      return String(Math.round(((x - s.xmin) / (s.xmax - s.xmin)) * 1000));
+    }
+
+    function hFromSlider(v) {
+      const t = Number(v) / 100;
+      return 0.04 + t * t * 1.46;
+    }
+
+    function sliderFromH(h) {
+      const t = Math.sqrt(Math.max(0, (h - 0.04) / 1.46));
+      return String(Math.round(clamp(t, 0, 1) * 100));
+    }
+
+    function pad() {
+      return { l: 52, r: 18, t: 18, b: 36 };
+    }
+
+    function mapX(x, w) {
+      const s = spec();
+      const p = pad();
+      return p.l + ((x - s.xmin) / (s.xmax - s.xmin)) * (w - p.l - p.r);
+    }
+
+    function mapY(y, h) {
+      const s = spec();
+      const p = pad();
+      return p.t + (1 - (y - s.ymin) / (s.ymax - s.ymin)) * (h - p.t - p.b);
+    }
+
+    function unmapX(px, w) {
+      const s = spec();
+      const p = pad();
+      const t = (px - p.l) / (w - p.l - p.r);
+      return s.xmin + t * (s.xmax - s.xmin);
+    }
+
+    function resizeCanvas() {
+      const shell = canvas.parentElement;
+      const cssW = Math.max(320, shell.clientWidth);
+      const cssH = Math.round(cssW * 520 / 920);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.style.width = cssW + "px";
+      canvas.style.height = cssH + "px";
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      draw();
+    }
+
+    function cssSize() {
+      return {
+        w: canvas.clientWidth || 920,
+        h: canvas.clientHeight || 520
+      };
+    }
+
+    function drawGrid(w, h) {
+      const s = spec();
+      const p = pad();
+      ctx.fillStyle = "#080a10";
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#1c2436";
+      ctx.lineWidth = 1;
+      ctx.fillStyle = "#7d879c";
+      ctx.font = "12px ui-sans-serif, system-ui, sans-serif";
+
+      const xTicks = 6;
+      const yTicks = 5;
+      for (let i = 0; i <= xTicks; i++) {
+        const x = s.xmin + (i / xTicks) * (s.xmax - s.xmin);
+        const px = mapX(x, w);
+        ctx.beginPath();
+        ctx.moveTo(px, p.t);
+        ctx.lineTo(px, h - p.b);
+        ctx.stroke();
+        ctx.fillText(fmt(x, 1), px - 10, h - 14);
+      }
+      for (let i = 0; i <= yTicks; i++) {
+        const y = s.ymin + (i / yTicks) * (s.ymax - s.ymin);
+        const py = mapY(y, h);
+        ctx.beginPath();
+        ctx.moveTo(p.l, py);
+        ctx.lineTo(w - p.r, py);
+        ctx.stroke();
+        ctx.fillText(fmt(y, 1), 8, py + 4);
+      }
+
+      ctx.strokeStyle = "#3a4660";
+      ctx.lineWidth = 1.4;
+      if (s.ymin < 0 && s.ymax > 0) {
+        const y0 = mapY(0, h);
+        ctx.beginPath();
+        ctx.moveTo(p.l, y0);
+        ctx.lineTo(w - p.r, y0);
+        ctx.stroke();
+      }
+      if (s.xmin < 0 && s.xmax > 0) {
+        const x0 = mapX(0, w);
+        ctx.beginPath();
+        ctx.moveTo(x0, p.t);
+        ctx.lineTo(x0, h - p.b);
+        ctx.stroke();
+      }
+    }
+
+    function sampleCurve(fn, w, h, color, width) {
+      const s = spec();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      let started = false;
+      const steps = Math.max(240, Math.floor(w));
+      for (let i = 0; i <= steps; i++) {
+        const x = s.xmin + (i / steps) * (s.xmax - s.xmin);
+        if (!s.safe(x)) { started = false; continue; }
+        const y = fn(x);
+        if (!Number.isFinite(y) || y < s.ymin - 2 || y > s.ymax + 2) {
+          started = false;
+          continue;
+        }
+        const px = mapX(x, w);
+        const py = mapY(y, h);
+        if (!started) { ctx.moveTo(px, py); started = true; }
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+
+    function drawLineFn(x0, y0, slope, w, h, color, dash) {
+      const s = spec();
+      const x1 = s.xmin;
+      const x2 = s.xmax;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      if (dash) ctx.setLineDash(dash);
+      ctx.beginPath();
+      ctx.moveTo(mapX(x1, w), mapY(y0 + slope * (x1 - x0), h));
+      ctx.lineTo(mapX(x2, w), mapY(y0 + slope * (x2 - x0), h));
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawPoint(x, y, w, h, color) {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(mapX(x, w), mapY(y, h), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function riemannValue(s, a, b, n, method) {
+      const dx = (b - a) / n;
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        const left = a + i * dx;
+        const right = left + dx;
+        if (method === "left") sum += s.f(left) * dx;
+        else if (method === "right") sum += s.f(right) * dx;
+        else if (method === "mid") sum += s.f((left + right) / 2) * dx;
+        else sum += ((s.f(left) + s.f(right)) / 2) * dx;
+      }
+      return sum;
+    }
+
+    function drawRiemann(w, h) {
+      const s = spec();
+      const a = Math.min(state.a, state.b);
+      const b = Math.max(state.a, state.b);
+      const n = state.n;
+      const dx = (b - a) / n;
+      const y0 = mapY(0, h);
+      ctx.save();
+      for (let i = 0; i < n; i++) {
+        const left = a + i * dx;
+        const right = left + dx;
+        let y;
+        if (state.method === "left") y = s.f(left);
+        else if (state.method === "right") y = s.f(right);
+        else if (state.method === "mid") y = s.f((left + right) / 2);
+        else y = null;
+
+        ctx.fillStyle = "rgba(91, 108, 255, 0.28)";
+        ctx.strokeStyle = "rgba(124, 139, 255, 0.9)";
+        ctx.lineWidth = 1;
+        if (state.method === "trap") {
+          const yL = s.f(left);
+          const yR = s.f(right);
+          ctx.beginPath();
+          ctx.moveTo(mapX(left, w), y0);
+          ctx.lineTo(mapX(left, w), mapY(yL, h));
+          ctx.lineTo(mapX(right, w), mapY(yR, h));
+          ctx.lineTo(mapX(right, w), y0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          const px = mapX(left, w);
+          const pw = mapX(right, w) - px;
+          const py = mapY(y, h);
+          ctx.fillRect(px, Math.min(py, y0), pw, Math.abs(y0 - py));
+          ctx.strokeRect(px, Math.min(py, y0), pw, Math.abs(y0 - py));
+        }
+      }
+      ctx.restore();
+    }
+
+    function accumF(x) {
+      const s = spec();
+      return s.F(x) - s.F(s.xmin);
+    }
+
+    function draw() {
+      const { w, h } = cssSize();
+      const s = spec();
+      drawGrid(w, h);
+
+      if (state.mode === "int") drawRiemann(w, h);
+
+      if (state.mode === "ftc") {
+        sampleCurve(accumF, w, h, "#06b6d4", 2.4);
+      }
+
+      sampleCurve(s.f, w, h, "#eef1f8", 2.4);
+      if (state.mode === "diff" && state.showDf) {
+        sampleCurve(s.df, w, h, "#34d399", 1.8);
+      }
+
+      if (state.mode === "diff") {
+        const x = state.x;
+        const y = s.f(x);
+        const hstep = state.h;
+        let x2 = x + hstep;
+        if (x2 > s.xmax) x2 = x - hstep;
+        if (s.safe(x) && s.safe(x2)) {
+          const y2 = s.f(x2);
+          const sec = (y2 - y) / (x2 - x);
+          drawLineFn(x, y, sec, w, h, "#fbbf24", [6, 5]);
+          drawPoint(x2, y2, w, h, "#fbbf24");
+        }
+        drawLineFn(x, y, s.df(x), w, h, "#fb7185", null);
+        drawPoint(x, y, w, h, "#5b6cff");
+      } else if (state.mode === "ftc") {
+        const x = state.x;
+        const Fy = accumF(x);
+        drawLineFn(x, Fy, s.f(x), w, h, "#fb7185", null);
+        drawPoint(x, s.f(x), w, h, "#eef1f8");
+        drawPoint(x, Fy, w, h, "#06b6d4");
+      } else {
+        const a = Math.min(state.a, state.b);
+        const b = Math.max(state.a, state.b);
+        drawPoint(a, s.f(a), w, h, "#5b6cff");
+        drawPoint(b, s.f(b), w, h, "#06b6d4");
+      }
+    }
+
+    function syncLabels() {
+      const s = spec();
+      document.getElementById("lbl-x").textContent = fmt(state.x, 2);
+      document.getElementById("lbl-x2").textContent = fmt(state.x, 2);
+      document.getElementById("lbl-h").textContent = fmt(state.h, 2);
+      document.getElementById("lbl-a").textContent = fmt(state.a, 2);
+      document.getElementById("lbl-b").textContent = fmt(state.b, 2);
+      document.getElementById("lbl-n").textContent = String(state.n);
+      document.getElementById("stat-fn").textContent = s.label;
+      document.getElementById("stat-x").textContent = fmt(state.x, 2);
+      document.getElementById("stat-fx").textContent = fmt(s.f(state.x), 3);
+
+      const extraWrap = document.getElementById("stat-extra-wrap");
+      const extra = document.getElementById("stat-extra");
+      if (state.mode === "diff") {
+        extraWrap.childNodes[0].textContent = "f'(x) ";
+        extra.textContent = fmt(s.df(state.x), 3);
+      } else if (state.mode === "int") {
+        const a = Math.min(state.a, state.b);
+        const b = Math.max(state.a, state.b);
+        extraWrap.childNodes[0].textContent = "黎曼和 ";
+        extra.textContent = fmt(riemannValue(s, a, b, state.n, state.method), 4);
+      } else {
+        extraWrap.childNodes[0].textContent = "F'(x) ";
+        extra.textContent = fmt(s.f(state.x), 3);
+      }
+    }
+
+    function setMode(mode) {
+      state.mode = mode;
+      document.getElementById("tab-diff").classList.toggle("active-tab", mode === "diff");
+      document.getElementById("tab-int").classList.toggle("active-tab", mode === "int");
+      document.getElementById("tab-ftc").classList.toggle("active-tab", mode === "ftc");
+      document.getElementById("panel-diff").classList.toggle("hidden", mode !== "diff");
+      document.getElementById("panel-int").classList.toggle("hidden", mode !== "int");
+      document.getElementById("panel-ftc").classList.toggle("hidden", mode !== "ftc");
+
+      const title = document.getElementById("mode-title");
+      const explain = document.getElementById("mode-explain");
+      const formula = document.getElementById("mode-formula");
+      const legend = document.getElementById("legend");
+      if (mode === "diff") {
+        title.textContent = "导数：切线斜率";
+        explain.textContent = "把割线的另一端慢慢推向切点。h 越小，黄色割线越贴近红色切线，差商 [f(x+h) − f(x)] / h 就越接近瞬时变化率 f'(x)。";
+        formula.textContent = "f'(x) = lim h→0  [f(x+h) − f(x)] / h";
+        legend.innerHTML = '<span><i class="swatch" style="background:#eef1f8"></i>f(x)</span><span><i class="swatch" style="background:#34d399"></i>f\'(x)</span><span><i class="swatch" style="background:#fb7185"></i>切线</span><span><i class="swatch" style="background:#fbbf24"></i>割线</span>';
+      } else if (mode === "int") {
+        title.textContent = "定积分：黎曼和逼近面积";
+        explain.textContent = "把区间 [a, b] 切成 n 段，每段用矩形或梯形近似曲线下的面积。n 增大时，黎曼和靠近定积分。若曲线在轴下方，面积按负值计入。";
+        formula.textContent = "∫_a^b f(x) dx  ≈  Σ f(x_i*) Δx";
+        legend.innerHTML = '<span><i class="swatch" style="background:#eef1f8"></i>f(x)</span><span><i class="swatch" style="background:#5b6cff"></i>黎曼分割</span>';
+      } else {
+        title.textContent = "对照：累积函数的导数回到 f";
+        explain.textContent = "从定义域左端开始累积面积，得到 F(x)。青色曲线的切线斜率等于当前的 f(x)。这就是：先积分再求导，回到原来的函数。";
+        formula.textContent = "F(x) = ∫_{x_min}^x f(t) dt    ⇒    F'(x) = f(x)";
+        legend.innerHTML = '<span><i class="swatch" style="background:#eef1f8"></i>f(x)</span><span><i class="swatch" style="background:#06b6d4"></i>F(x)</span><span><i class="swatch" style="background:#fb7185"></i>F 的切线</span>';
+      }
+      syncLabels();
+      draw();
+    }
+
+    function defaultX() {
+      const s = spec();
+      if (state.fn === "recip") return 1.2;
+      if (state.fn === "exp") return 0.4;
+      if (state.fn === "sin") return 0.8;
+      return 1;
+    }
+
+    function applyFnDefaults() {
+      const s = spec();
+      state.x = defaultX();
+      state.a = s.xmin + 0.18 * (s.xmax - s.xmin);
+      state.b = s.xmin + 0.78 * (s.xmax - s.xmin);
+      document.getElementById("rng-x").value = sliderFromX(state.x);
+      document.getElementById("rng-x2").value = sliderFromX(state.x);
+      document.getElementById("rng-a").value = sliderFromX(state.a);
+      document.getElementById("rng-b").value = sliderFromX(state.b);
+    }
+
+    function stopHPlay() {
+      state.playingH = false;
+      if (state.hTimer) {
+        clearInterval(state.hTimer);
+        state.hTimer = null;
+      }
+      document.getElementById("btn-h-play").textContent = "让 h → 0";
+    }
+
+    function pointerX(ev) {
+      const rect = canvas.getBoundingClientRect();
+      const { w } = cssSize();
+      const px = ((ev.clientX - rect.left) / rect.width) * w;
+      return unmapX(px, w);
+    }
+
+    document.getElementById("tab-diff").addEventListener("click", () => setMode("diff"));
+    document.getElementById("tab-int").addEventListener("click", () => setMode("int"));
+    document.getElementById("tab-ftc").addEventListener("click", () => setMode("ftc"));
+
+    document.getElementById("sel-fn").addEventListener("change", (e) => {
+      state.fn = e.target.value;
+      applyFnDefaults();
+      syncLabels();
+      draw();
+    });
+
+    document.getElementById("rng-x").addEventListener("input", (e) => {
+      state.x = xFromSlider(e.target);
+      document.getElementById("rng-x2").value = e.target.value;
+      syncLabels();
+      draw();
+    });
+    document.getElementById("rng-x2").addEventListener("input", (e) => {
+      state.x = xFromSlider(e.target);
+      document.getElementById("rng-x").value = e.target.value;
+      syncLabels();
+      draw();
+    });
+    document.getElementById("rng-h").addEventListener("input", (e) => {
+      stopHPlay();
+      state.h = hFromSlider(e.target.value);
+      syncLabels();
+      draw();
+    });
+    document.getElementById("rng-a").addEventListener("input", (e) => {
+      state.a = xFromSlider(e.target);
+      syncLabels();
+      draw();
+    });
+    document.getElementById("rng-b").addEventListener("input", (e) => {
+      state.b = xFromSlider(e.target);
+      syncLabels();
+      draw();
+    });
+    document.getElementById("rng-n").addEventListener("input", (e) => {
+      state.n = Number(e.target.value);
+      syncLabels();
+      draw();
+    });
+    document.getElementById("sel-riemann").addEventListener("change", (e) => {
+      state.method = e.target.value;
+      syncLabels();
+      draw();
+    });
+    document.getElementById("chk-df").addEventListener("change", (e) => {
+      state.showDf = e.target.checked;
+      draw();
+    });
+
+    document.getElementById("btn-h-reset").addEventListener("click", () => {
+      stopHPlay();
+      state.h = 0.8;
+      document.getElementById("rng-h").value = sliderFromH(state.h);
+      syncLabels();
+      draw();
+    });
+
+    document.getElementById("btn-h-play").addEventListener("click", () => {
+      if (state.playingH) { stopHPlay(); return; }
+      state.playingH = true;
+      document.getElementById("btn-h-play").textContent = "暂停逼近";
+      state.hTimer = setInterval(() => {
+        state.h = Math.max(0.04, state.h * 0.92);
+        document.getElementById("rng-h").value = sliderFromH(state.h);
+        syncLabels();
+        draw();
+        if (state.h <= 0.041) stopHPlay();
+      }, 80);
+    });
+
+    canvas.addEventListener("pointerdown", (ev) => {
+      state.dragging = true;
+      canvas.setPointerCapture(ev.pointerId);
+      const x = clamp(pointerX(ev), spec().xmin, spec().xmax);
+      if (state.mode === "int") {
+        const da = Math.abs(x - state.a);
+        const db = Math.abs(x - state.b);
+        if (da <= db) {
+          state.a = x;
+          document.getElementById("rng-a").value = sliderFromX(state.a);
+        } else {
+          state.b = x;
+          document.getElementById("rng-b").value = sliderFromX(state.b);
+        }
+      } else {
+        state.x = x;
+        document.getElementById("rng-x").value = sliderFromX(state.x);
+        document.getElementById("rng-x2").value = sliderFromX(state.x);
+      }
+      syncLabels();
+      draw();
+    });
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!state.dragging) return;
+      const x = clamp(pointerX(ev), spec().xmin, spec().xmax);
+      if (state.mode === "int") {
+        const da = Math.abs(x - state.a);
+        const db = Math.abs(x - state.b);
+        if (da <= db) {
+          state.a = x;
+          document.getElementById("rng-a").value = sliderFromX(state.a);
+        } else {
+          state.b = x;
+          document.getElementById("rng-b").value = sliderFromX(state.b);
+        }
+      } else {
+        state.x = x;
+        document.getElementById("rng-x").value = sliderFromX(state.x);
+        document.getElementById("rng-x2").value = sliderFromX(state.x);
+      }
+      syncLabels();
+      draw();
+    });
+    canvas.addEventListener("pointerup", () => { state.dragging = false; });
+    canvas.addEventListener("pointercancel", () => { state.dragging = false; });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+      const s = spec();
+      const step = (s.xmax - s.xmin) / 80;
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        const dir = e.key === "ArrowRight" ? 1 : -1;
+        if (state.mode === "int") {
+          state.n = clamp(state.n + dir, 1, 80);
+          document.getElementById("rng-n").value = String(state.n);
+        } else {
+          state.x = clamp(state.x + dir * step, s.xmin, s.xmax);
+          document.getElementById("rng-x").value = sliderFromX(state.x);
+          document.getElementById("rng-x2").value = sliderFromX(state.x);
+        }
+        syncLabels();
+        draw();
+      }
+    });
+
+    window.addEventListener("resize", resizeCanvas);
+
+    applyFnDefaults();
+    document.getElementById("rng-h").value = sliderFromH(state.h);
+    setMode("diff");
+    resizeCanvas();
+
+    window.__calculus = {
+      state,
+      FUNCS,
+      riemannValue,
+      accumF,
+      draw
+    };
+  </script>
+</body>
+</html>
