@@ -600,3 +600,63 @@ header {
   font-size: 0.9rem;
   color: var(--global-font-secondary-color);
 }
+
+// ---------- 文章页宽窄屏切换 ----------
+.page-width-switch {
+  cursor: pointer;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  line-height: inherit;
+
+  &:hover {
+    color: var(--brand-primary) !important;
+  }
+}
+
+#header-mobile .page-width-switch {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+// 宽屏只作用于文章页 article.page.single，首页/列表/关于页保持原宽度。
+// 使用 data-page-width，避免主题 theme.html 重写 html.className 时丢失状态。
+html[data-page-width="wide"] {
+  article.page.single {
+    max-width: #{"min(1280px, calc(100vw - 2rem))"} !important;
+    width: #{"min(1280px, calc(100vw - 2rem))"} !important;
+  }
+
+  article.page.single .content {
+    max-width: none;
+  }
+
+  // 宽屏下侧边目录容易与正文重叠，改为文内目录。
+  #toc-auto {
+    display: none !important;
+  }
+
+  #toc-static {
+    display: block;
+  }
+
+  article.page.single .content .table-wrapper {
+    overflow-x: auto;
+  }
+
+  article.page.single .content table {
+    width: max-content;
+    min-width: 100%;
+    max-width: none;
+  }
+}
+
+@media only screen and (max-width: 680px) {
+  html[data-page-width="wide"] article.page.single {
+    width: 100% !important;
+    max-width: none !important;
+  }
+}
