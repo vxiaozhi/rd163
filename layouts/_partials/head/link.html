@@ -1,3 +1,14 @@
+{{- /* 文章页宽窄屏：在 CSS 生效前恢复上次选择，避免宽屏闪成窄屏。主题会重写 html.className，因此用 data 属性。 */ -}}
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("page-width") === "wide") {
+      document.documentElement.setAttribute("data-page-width", "wide");
+    }
+  } catch (e) {}
+})();
+</script>
+
 {{- /* 字体预连接 + 加载(性能最优:并行,不阻塞渲染) */ -}}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

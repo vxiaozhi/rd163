@@ -214,6 +214,7 @@ bundle = false
   [page.library]
     [page.library.css]
     [page.library.js]
+      pageWidth = "js/page-width.js"
 
   # 页面 SEO 配置
   [page.seo]
