@@ -626,8 +626,8 @@ header {
 // 使用 data-page-width，避免主题 theme.html 重写 html.className 时丢失状态。
 html[data-page-width="wide"] {
   article.page.single {
-    max-width: #{"min(1280px, calc(100vw - 2rem))"} !important;
-    width: #{"min(1280px, calc(100vw - 2rem))"} !important;
+    max-width: #{"min(1600px, calc(100vw - 2rem))"} !important;
+    width: #{"min(1600px, calc(100vw - 2rem))"} !important;
   }
 
   article.page.single .content {
@@ -648,9 +648,8 @@ html[data-page-width="wide"] {
   }
 
   article.page.single .content table {
-    width: max-content;
-    min-width: 100%;
-    max-width: none;
+    width: 100%;
+    max-width: 100%;
   }
 }
 
